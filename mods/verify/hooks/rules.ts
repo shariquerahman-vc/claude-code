@@ -12,6 +12,10 @@ export type ParsedRules = {
   readonly invalid: readonly string[]
 }
 
+// What a file extension may be written as; anything else before the first
+// colon means the entry is a bare command that happens to hold one.
+const EXTENSION_PATTERN = /^[a-z0-9_+-]+$/
+
 function parseEntry(entry: string): Rule | undefined {
   const colon = entry.indexOf(':')
 
@@ -26,7 +30,9 @@ function parseEntry(entry: string): Rule | undefined {
     .filter(one => one !== '')
   const command = entry.slice(colon + 1).trim()
 
-  return extensions.length === 0 || command === ''
+  return extensions.length === 0 ||
+    command === '' ||
+    !extensions.every(one => EXTENSION_PATTERN.test(one))
     ? undefined
     : { extensions, command }
 }
