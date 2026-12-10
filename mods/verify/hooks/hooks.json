@@ -1,0 +1,4 @@
+{
+  "description": "Verify: after Claude's Edit or Write of a file, runs the checks the commands option names for its extension and attaches any failure to the tool result for Claude to read and fix",
+  "modules": ["./register.ts"]
+}
