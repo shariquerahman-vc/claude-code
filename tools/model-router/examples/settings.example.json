@@ -1,0 +1,11 @@
+{
+  "modelPicker": {
+    "options": [
+      {
+        "model": "provider-model-id",
+        "label": "Provider Model (third-party)",
+        "description": "Third-party · via model-router"
+      }
+    ]
+  }
+}

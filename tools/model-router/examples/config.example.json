@@ -1,0 +1,14 @@
+{
+  "port": 8790,
+  "models": [
+    {
+      "id": "provider-model-id",
+      "label": "Provider Model (third-party)",
+      "description": "Shown under the label in /model",
+      "baseUrl": "https://YOUR-PROVIDER/anthropic",
+      "upstreamModel": "provider-model-id",
+      "apiKeyEnv": "PROVIDER_API_KEY",
+      "auth": "x-api-key"
+    }
+  ]
+}
