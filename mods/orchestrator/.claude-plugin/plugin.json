@@ -1,0 +1,39 @@
+{
+  "name": "orchestrator",
+  "version": "0.1.0",
+  "description": "Picks the model for each part of a task: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate.",
+  "author": {
+    "name": "sharique"
+  },
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "When to run the team",
+      "description": "auto: a prompt that reads as heavy coding work gets the team. manual: only a prompt that starts with \"team:\" does. In both, /orchestrate <task> shows the plan and token estimate without running anything.",
+      "options": ["auto", "manual"],
+      "default": "auto",
+      "required": false
+    },
+    "frontendModel": {
+      "type": "string",
+      "title": "Frontend Engineer's model",
+      "description": "sonnet, or a third-party model id served by tools/model-router (for example glm-4.6). Launch Claude Code with claude-models for a third-party id to work.",
+      "default": "sonnet",
+      "required": false
+    },
+    "backendModel": {
+      "type": "string",
+      "title": "Backend Engineer's model",
+      "description": "sonnet, or a third-party model id served by tools/model-router.",
+      "default": "sonnet",
+      "required": false
+    },
+    "qaModel": {
+      "type": "string",
+      "title": "QA Engineer's model",
+      "description": "sonnet, or a third-party model id served by tools/model-router.",
+      "default": "sonnet",
+      "required": false
+    }
+  }
+}

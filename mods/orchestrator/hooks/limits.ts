@@ -1,0 +1,45 @@
+/** The plugin's name: role agents are spelled `<PLUGIN>:<role>`. */
+export const PLUGIN = 'orchestrator'
+
+/** The model a role falls back to when its option is unset or malformed. */
+export const FALLBACK_MODEL = 'sonnet'
+
+/** A prompt shorter than this many words is never read as a heavy task. */
+export const MIN_WORDS_FOR_TEAM = 8
+
+/** How many distinct code nouns a prompt needs to read as coding work. */
+export const MIN_CODE_NOUNS = 2
+
+/** Prompt length, in words, that adds to the size score. */
+export const MEDIUM_WORDS = 30
+export const LONG_WORDS = 80
+
+/** Size score at which a task is medium and large. */
+export const MEDIUM_SCORE = 2
+export const LARGE_SCORE = 4
+
+/** A prompt with this many distinct code nouns spans a lot of ground. */
+export const BROAD_CODE_NOUNS = 5
+
+/** What one token is worth in characters, for English and code alike. */
+export const CHARS_PER_TOKEN = 4
+
+/** How much more or less than the estimate a team run may really use. */
+export const LOW_FACTOR = 0.6
+export const HIGH_FACTOR = 1.8
+
+/** Tokens the coordinating main thread spends, plus a share per agent. */
+export const COORDINATOR_BASE_TOKENS = 6_000
+export const COORDINATOR_PER_AGENT_TOKENS = 1_500
+
+/** Prefix that forces the team in `manual` mode (and in `auto` too). */
+export const FORCE_PREFIX = 'team:'
+
+/** A model id a role may be set to: an alias or a provider's id. */
+export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/
+
+/** What a task's size does to every role's token base. */
+export const SIZE_FACTORS = { small: 0.5, medium: 1, large: 2.5 } as const
+
+/** Prompt origins that are the person's own words, not a notification or another plugin's. */
+export const PERSONAL_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridge', 'sdk'])
