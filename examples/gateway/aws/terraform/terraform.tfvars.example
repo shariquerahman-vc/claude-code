@@ -10,7 +10,7 @@ private_subnet_ids = ["subnet-...a", "subnet-...b"]
 # The only source the ALB admits on 443. Must not overlap the private subnets
 # above — hosts in the ALB subnets are trusted_proxies (gateway.yaml) and could
 # spoof client IPs via X-Forwarded-For.
-corporate_cidr = "10.0.0.0/8"
+corporate_cidr = "203.0.113.0/24"   # placeholder: replace with your corporate range, outside the subnets above
 
 # ACM certificate for your internal gateway hostname (the host in gateway.yaml's
 # public_url), imported or issued by AWS Private CA.
