@@ -35,7 +35,8 @@ router_state() {
   nonce="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(16).toString("hex"))')"
   expected="$(MR_TOKEN="$token" MR_NONCE="$nonce" node -e \
     'const c=require("node:crypto");process.stdout.write(c.createHmac("sha256",process.env.MR_TOKEN).update(process.env.MR_NONCE).digest("hex"))')"
-  answer="$(curl --silent --max-time 1 "${url}/__model-router/health?nonce=${nonce}" 2>/dev/null)" || {
+  # --noproxy: the router is on this machine; an http_proxy must not carry the check.
+  answer="$(curl --noproxy '*' --silent --max-time 1 "${url}/__model-router/health?nonce=${nonce}" 2>/dev/null)" || {
     echo none
     return
   }

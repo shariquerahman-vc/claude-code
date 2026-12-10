@@ -31,6 +31,8 @@ const HOP_BY_HOP = new Set([
   'upgrade',
   'content-length',
   'accept-encoding',
+  // undici's fetch refuses it, so passing it on turns the request into a 502.
+  'expect',
   TOKEN_HEADER,
 ])
 

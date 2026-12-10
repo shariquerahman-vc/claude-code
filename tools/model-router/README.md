@@ -102,8 +102,12 @@ Requires Node 23.6 or later (it runs its TypeScript directly) and `curl`.
   This warning is expected. Claude Code's own log suggests mapping the model
   "with `behavesAs` on a modelPicker row"; see the `modelPicker` entry in the
   settings reference.
-- **Changed a key or the config?** The router reads both at start. Stop it
-  (`kill $(lsof -ti tcp:8790 -sTCP:LISTEN)`) and the launcher starts a fresh one.
+- **Changed a key or the config?** The router reads both at start. Quit your
+  other `claude-models` sessions first, then stop it
+  (`kill $(lsof -ti tcp:8790 -sTCP:LISTEN)`) and the launcher starts a fresh
+  one. The launcher checks the port once, before it starts `claude`; while the
+  router is down, a session still open keeps retrying that port, and another
+  user on this machine could bind it and receive your login.
 - **Who can use it.** A process running as you can read the token file and so
   use the router, just as it could read the keys in your environment anyway.
   Other users and web pages can't.

@@ -21,6 +21,7 @@ const INCOMING = {
   'x-claude-code-session-id': 'abc',
   'user-agent': 'claude-cli/2',
   'x-model-router-token': 'router-token',
+  expect: '100-continue',
 }
 
 const model = (auth: ProviderModel['auth']): ProviderModel => ({
@@ -82,6 +83,8 @@ describe('passthroughHeadersOf', () => {
     assert.equal(headers['content-length'], undefined)
     assert.equal(headers['accept-encoding'], 'identity')
     assert.equal(headers['x-model-router-token'], undefined)
+    // undici's fetch refuses `expect`, so passing it on made every such request a 502.
+    assert.equal(headers.expect, undefined)
   })
 
   test('joins a header that arrived more than once', () => {

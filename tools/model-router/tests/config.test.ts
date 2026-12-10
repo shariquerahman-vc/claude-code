@@ -83,7 +83,7 @@ describe('parseConfig', () => {
 
 describe('config safety', () => {
   test('refuses an apiKeyEnv that would send a Claude or Anthropic credential', () => {
-    for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN']) {
+    for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'MODEL_ROUTER_TOKEN']) {
       const result = parseConfig({ models: [{ ...MODEL, apiKeyEnv: name }] })
 
       assert.ok(!result.ok && result.errors.some(e => e.includes('apiKeyEnv')), name)

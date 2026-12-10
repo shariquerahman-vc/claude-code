@@ -6,8 +6,8 @@ const MAX_PORT = 65535
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const AUTH_STYLES = ['x-api-key', 'bearer'] as const
-/** Variables that hold Claude credentials: never a provider's key. */
-const RESERVED_ENV_PREFIXES = ['ANTHROPIC_', 'CLAUDE_']
+/** Variables that hold Claude credentials or the router's own secret: never a provider's key. */
+const RESERVED_ENV_PREFIXES = ['ANTHROPIC_', 'CLAUDE_', 'MODEL_ROUTER_']
 /** Group- or world-writable: someone else could point your login elsewhere. */
 const WRITABLE_BY_OTHERS = 0o022
 
@@ -80,7 +80,7 @@ function modelErrors(where: string, raw: Fields): string[] {
       ? []
       : [`${where}.apiKeyEnv: must be an environment variable name like GLM_API_KEY`]),
     ...(typeof raw.apiKeyEnv === 'string' && RESERVED_ENV_PREFIXES.some(prefix => String(raw.apiKeyEnv).startsWith(prefix))
-      ? [`${where}.apiKeyEnv: must not name a Claude credential (${RESERVED_ENV_PREFIXES.join('*, ')}*)`]
+      ? [`${where}.apiKeyEnv: must not name a Claude or router credential (${RESERVED_ENV_PREFIXES.join('*, ')}*)`]
       : []),
     ...(raw.auth === undefined || AUTH_STYLES.includes(raw.auth as AuthStyle)
       ? []
