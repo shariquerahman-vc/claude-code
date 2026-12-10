@@ -3,7 +3,7 @@
 // Posts a comment when a lifecycle label is applied to an issue,
 // giving the author a heads-up and a chance to respond before auto-close.
 
-import { lifecycle } from "./issue-lifecycle.ts";
+import { lifecycle, nudgeBodyOf } from "./issue-lifecycle.ts";
 
 const DRY_RUN = process.argv.includes("--dry-run");
 const token = process.env.GITHUB_TOKEN;
@@ -22,7 +22,7 @@ if (!entry) {
   process.exit(0);
 }
 
-const body = `${entry.nudge} This issue will be closed automatically if there's no activity within ${entry.days} days.`;
+const body = nudgeBodyOf(entry);
 
 // --
 

@@ -1,6 +1,12 @@
 #!/usr/bin/env bun
 
-import { lifecycle, STALE_EXEMPT_LABELS, STALE_UPVOTE_THRESHOLD } from "./issue-lifecycle.ts";
+import {
+  lifecycle,
+  nudgeBodyOf,
+  STALE_EXEMPT_LABELS,
+  STALE_UPVOTE_THRESHOLD,
+  warningStateOf,
+} from "./issue-lifecycle.ts";
 
 // --
 
@@ -111,7 +117,8 @@ async function markStale(owner: string, repo: string) {
 async function closeExpired(owner: string, repo: string) {
   let closed = 0;
 
-  for (const { label, days, reason } of lifecycle) {
+  for (const entry of lifecycle) {
+    const { label, days, reason } = entry;
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - days);
     console.log(`\n=== ${label} (${days}d timeout) ===`);
@@ -164,6 +171,23 @@ async function closeExpired(owner: string, repo: string) {
             `#${issue.number}: skipping (human activity after ${label} label)`
           );
           continue;
+        }
+
+        // The warning comes from a workflow that labels added with GITHUB_TOKEN
+        // (the triage job's) never trigger. Never close an author unwarned: post
+        // it now and let the full period run from there. "stale" posts its own.
+        if (label !== "stale") {
+          const warning = warningStateOf(comments, entry, cutoff);
+          if (warning === "missing") {
+            if (DRY_RUN) {
+              console.log(`#${issue.number}: would post the ${label} warning before closing`);
+            } else {
+              await githubRequest(`${base}/comments`, "POST", { body: nudgeBodyOf(entry) });
+              console.log(`#${issue.number}: posted the missing ${label} warning, not closing yet`);
+            }
+            continue;
+          }
+          if (warning === "pending") continue;
         }
 
         if (DRY_RUN) {

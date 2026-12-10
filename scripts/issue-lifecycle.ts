@@ -39,3 +39,34 @@ export const STALE_UPVOTE_THRESHOLD = 10;
 
 // Issues with any of these labels are never marked or closed as stale.
 export const STALE_EXEMPT_LABELS = ["has repro", "reproduced", "data-loss", "high-priority"];
+
+type LifecycleEntry = (typeof lifecycle)[number];
+
+/** The comment that warns an author before their issue is closed for `entry`. */
+export function nudgeBodyOf(entry: LifecycleEntry): string {
+  return `${entry.nudge} This issue will be closed automatically if there's no activity within ${entry.days} days.`;
+}
+
+type CommentView = { body?: string; created_at: string; user?: { type: string } | null };
+
+/**
+ * Whether the author was warned before closure. Labels added with GITHUB_TOKEN
+ * (the triage job's) raise no event, so the warning workflow may never have run.
+ *
+ * - `missing`: no warning exists; post it, and close no sooner than `days` later.
+ * - `pending`: warned, but less than `days` ago.
+ * - `served`: warned at least `days` ago; the issue may close.
+ */
+export function warningStateOf(
+  comments: readonly CommentView[],
+  entry: LifecycleEntry,
+  cutoff: Date
+): "missing" | "pending" | "served" {
+  const body = nudgeBodyOf(entry);
+  const warning = comments.find((c) => c.user?.type === "Bot" && c.body === body);
+
+  if (!warning) return "missing";
+
+  return new Date(warning.created_at) > cutoff ? "pending" : "served";
+}
+

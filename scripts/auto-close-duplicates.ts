@@ -3,6 +3,7 @@
 declare global {
   var process: {
     env: Record<string, string | undefined>;
+    exitCode?: number;
   };
 }
 
@@ -76,9 +77,17 @@ async function closeIssueAsDuplicate(
     'PATCH',
     {
       state: 'closed',
-      state_reason: 'duplicate',
-      labels: ['duplicate']
+      state_reason: 'duplicate'
     }
+  );
+
+  // Added, not set: `labels` on the PATCH above would replace every label the
+  // issue has (bug, area:*, platform:*) with this one.
+  await githubRequest(
+    `/repos/${owner}/${repo}/issues/${issueNumber}/labels`,
+    token,
+    'POST',
+    { labels: ['duplicate'] }
   );
 
   await githubRequest(
@@ -271,7 +280,11 @@ async function autoCloseDuplicates(): Promise<void> {
   );
 }
 
-autoCloseDuplicates().catch(console.error);
+// A failure (an API quota hit partway, say) must fail the job, not end it green.
+autoCloseDuplicates().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
 // Make it a module
 export {};
