@@ -79,6 +79,45 @@ function viewEngine(
   return { stored, opened, statuses, listed, clock, reads }
 }
 
+/** The roles of a full team run, in the order the coordinator spawns them. */
+const FULL_TEAM = [
+  'product-expert',
+  'solutions-architect',
+  'cto',
+  'frontend-engineer',
+  'backend-engineer',
+  'qa-engineer',
+  'cto',
+]
+
+const TURN_DONE = { answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' } as never
+
+/** An engine that answers each spawn with the next id: a1, a2, ... */
+function spawnIds(on: On): void {
+  let count = 0
+  on('agent.spawn', () => ({ model: 'opus', agentId: `a${++count}` }) as never)
+}
+
+/** Spawns `roles` in order (as a1, a2, ... under spawnIds) and lists them as ended. */
+async function spawnTeam($: { agent: { spawn: (input: never) => Promise<unknown> } }, roles: readonly string[]) {
+  for (const role of roles) {
+    await $.agent.spawn({
+      tool_use_id: `t${role}`,
+      prompt: `brief for ${role}`,
+      description: role,
+      subagentType: `orchestrator:${role}`,
+      provider: { kind: 'model' },
+    } as never)
+  }
+
+  return roles.map((role, index) => ({
+    id: `a${index + 1}`,
+    type: `orchestrator:${role}`,
+    status: 'completed',
+    tokenCount: 1_000,
+  }))
+}
+
 const COMPOSER = { origin: { kind: 'composer' } }
 
 function runOf(stored: ReadonlyMap<string, unknown>) {
@@ -221,31 +260,34 @@ describe('team view', () => {
     expect(runOf(stored)?.agents.map(agent => agent.id)).toEqual(['id-orchestrator:product-expert'])
   })
 
-  test('the run ends when every team agent has ended', async ($, on) => {
+  test('a run stays open between phases, when every agent so far has ended', async ($, on) => {
     const { stored, statuses, listed } = viewEngine(on)
-    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    spawnIds(on)
     on('turn.complete', (_$, e) => ({ text: e.answer }))
     await $.session.start(SESSION)
     await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
-    await $.agent.spawn({
-      tool_use_id: 't',
-      prompt: 'the brief',
-      description: 'd',
-      subagentType: 'orchestrator:product-expert',
-      provider: { kind: 'model' },
-    } as never)
+    listed.agents = await spawnTeam($, ['product-expert'])
 
-    listed.agents = [{ id: 'a1', type: 'orchestrator:product-expert', status: 'completed', tokenCount: 900 }]
-    await $.turn.complete({
-      answer: 'ok',
-      durationMs: 1,
-      isAborted: false,
-      reason: 'answer',
-    } as never)
+    await $.turn.complete(TURN_DONE)
+
+    expect(runOf(stored)?.endedAt).toBeUndefined()
+    expect(runOf(stored)?.agents[0]?.status).toBe('completed')
+    expect(statuses.at(-1)).toContain('Orchestrator · phase 2/6')
+  })
+
+  test('the run ends once the sign-off has ended', async ($, on) => {
+    const { stored, statuses, listed } = viewEngine(on)
+    spawnIds(on)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    listed.agents = await spawnTeam($, FULL_TEAM)
+
+    await $.turn.complete(TURN_DONE)
 
     expect(runOf(stored)?.endedAt).toBeDefined()
-    expect(runOf(stored)?.agents[0]?.status).toBe('completed')
-    expect(statuses.at(-1)).toContain('Orchestrator · done')
+    expect(runOf(stored)?.agents).toHaveLength(7)
+    expect(statuses.at(-1)).toContain('Orchestrator · done · 7 agents')
   })
   test('the poll reads the running team into the run, and stops once it ended', async ($, on) => {
     const { stored, statuses, listed, clock } = viewEngine(on)
@@ -271,19 +313,12 @@ describe('team view', () => {
 
   test('the poll stops reading once the run has ended', async ($, on) => {
     const { listed, clock, reads } = viewEngine(on)
-    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    spawnIds(on)
     on('turn.complete', (_$, e) => ({ text: e.answer }))
     await $.session.start(SESSION)
     await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
-    await $.agent.spawn({
-      tool_use_id: 't',
-      prompt: 'b',
-      description: 'd',
-      subagentType: 'orchestrator:product-expert',
-      provider: { kind: 'model' },
-    } as never)
-    listed.agents = [{ id: 'a1', type: 'orchestrator:product-expert', status: 'completed', tokenCount: 1 }]
-    await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+    listed.agents = await spawnTeam($, FULL_TEAM)
+    await $.turn.complete(TURN_DONE)
 
     const before = reads.count
     await clock.advance(10_000)
@@ -327,10 +362,11 @@ describe('team view', () => {
 
     expect(runOf(stored)?.endedAt).toBeDefined()
   })
-  test('a run left active by a reload still ends when its agents have settled', async ($, on) => {
+  test('a run left active by a reload still ends once its sign-off has settled', async ($, on) => {
+    const signOff = { ...sampleRun.agents[2]!, id: 'a7', phase: 5, startedAt: 600_000, endedAt: 640_000 }
     const settled = {
       ...sampleRun,
-      agents: sampleRun.agents.map(agent => ({ ...agent, status: 'completed' })),
+      agents: [...sampleRun.agents, signOff].map(agent => ({ ...agent, status: 'completed' })),
     }
     const { stored, statuses } = viewEngine(on, {
       initial: { 'orchestrator.run': { shape: 'run-1', value: settled } },

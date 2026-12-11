@@ -12,6 +12,7 @@ import {
   startRun,
   statusLineOf,
   isNeeding,
+  isPlanDone,
   tokensOf,
   upcomingOf,
   withEnd,
@@ -326,5 +327,27 @@ describe('needs you after the agent stops', () => {
     expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'killed' }], 5), 'a')).toBe(false)
     expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'idle' }], 5), 'a')).toBe(false)
     expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'running' }], 5), 'a')).toBe(true)
+  })
+})
+
+describe('isPlanDone', () => {
+  test('is done once the final phase has an agent and nothing still works', () => {
+    const roles = PHASES.flatMap(phase => phase.roles)
+    const all = roles.reduce((run, role, index) => done(spawn(run, `id${index}`, role), `id${index}`), fresh())
+
+    expect(isPlanDone(all)).toBe(true)
+  })
+
+  test('is not done between phases, nor while the sign-off works', () => {
+    const early = done(spawn(fresh(), 'a', 'product-expert'), 'a')
+    let late = PHASES.flatMap(phase => phase.roles).reduce(
+      (run, role, index) => spawn(run, `id${index}`, role),
+      fresh(),
+    )
+
+    expect(isPlanDone(early)).toBe(false)
+    expect(isPlanDone(late)).toBe(false)
+    late = withEnd(late, 1)
+    expect(isPlanDone(late)).toBe(true)
   })
 })

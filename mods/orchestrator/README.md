@@ -66,6 +66,10 @@ during the run and a summary after it, until your next prompt.
 `/orchestrate view` opens the pane again, for example after you closed it or
 to see the last run. The pane keeps one run: a new team run replaces it.
 
+A run ends when its last phase, the CTO's sign-off, has finished, or when you
+stop the turn before any agent starts. The coordinator may work across several
+turns: between phases the run stays open and Maestro waits for the next one.
+
 ## Token estimate
 
 Each role has a base cost for a medium task, scaled by size (small x0.5,

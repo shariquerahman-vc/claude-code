@@ -21,7 +21,7 @@ import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
 import { type TeamPrompt, modelsOf, planFor, teamPromptFor } from './submit'
 import {
-  isBusy,
+  isPlanDone,
   isRunActive,
   roleOf,
   startRun,
@@ -278,39 +278,48 @@ async function endRun($: EngineInterface, handle: TeamViewHandle): Promise<void>
 }
 
 /**
- * Ends the run once its agents are settled: at least one, none busy (the run
- * holds each one's status from its report, so this holds after a reload and
- * once the agents have left `$.agent.list()`), or when the caller knows the
- * whole team is done, or the person stopped the turn before any agent ran.
+ * Ends the run once its plan has run to its end (isPlanDone: the sign-off has
+ * an agent and none works; the run holds each agent's status, so this holds
+ * after a reload and once the agents have left `$.agent.list()`), or when the
+ * person stopped the turn before any agent ran. A turn that ends between
+ * phases leaves the run open: the coordinator may work across several turns.
  * Otherwise keeps the poll going.
+ *
+ * @returns whether the run is over now; undefined where there is no run
  */
 async function closeRunIfSettled(
   $: EngineInterface,
   handle: TeamViewHandle,
-  isTeamDone: boolean,
   isAborted: boolean,
-): Promise<void> {
-  if (!isRunActive(await read($, runAtom))) {
+): Promise<boolean | undefined> {
+  const before = await read($, runAtom)
+
+  if (before === null) {
+    return undefined
+  }
+
+  if (!isRunActive(before)) {
     stopPoll(handle)
 
-    return
+    return true
   }
 
   await snapshot($)
 
   const run = await read($, runAtom)
-  const isSettled =
-    isRunActive(run) &&
-    run.agents.length > 0 &&
-    !run.agents.some(agent => isBusy(agent.status))
   // A turn the person stopped before any agent spawned leaves nothing to wait for.
   const isAbandoned = isRunActive(run) && run.agents.length === 0 && isAborted
 
-  if (isTeamDone || isSettled || isAbandoned) {
+  if (isRunActive(run) && (isPlanDone(run) || isAbandoned)) {
     await endRun($, handle)
-  } else {
-    ensurePoll($, handle)
+
+    return true
   }
+
+  ensurePoll($, handle)
+  await showStatus($, handle)
+
+  return false
 }
 
 /**
@@ -514,28 +523,37 @@ export function register(on: On, options: PluginOptions): void {
       return answer
     }
 
-    let isTeamDone = false
+    let teamState: 'none' | 'busy' | 'done' = 'none'
 
     if (isTeamRunning) {
       const agents = (await $.agent.list()).filter(one => !earlier.has(one.id))
-      const state = teamStateOf(agents)
+      teamState = teamStateOf(agents)
       ledger = withTeam(ledger, agents)
-      const line = state === 'done' ? actualsLine([...ledger.values()]) : undefined
-
-      // A background agent outlives the turn that started it, and a reply that
-      // asks a question spawns none yet: keep waiting until a team has run
-      // and ended, then report once.
-      if (line !== undefined) {
-        $.ui.log(line)
-        isTeamRunning = false
-        ledger = new Map()
-        isTeamDone = true
-      }
     }
 
-    // The view follows the persisted run, not the variables above, which a
-    // reload resets: it ends once the team is done or its agents have settled.
-    await guarded($, () => closeRunIfSettled($, handle, isTeamDone, e.isAborted))
+    // The persisted run says when the team is over (its plan ran to its end),
+    // which holds across turns and reloads; with no run, the agents say.
+    let isOver: boolean | undefined
+
+    try {
+      isOver = await closeRunIfSettled($, handle, e.isAborted)
+    } catch (error: unknown) {
+      $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`)
+    }
+
+    const line =
+      isTeamRunning && (isOver ?? teamState === 'done')
+        ? actualsLine([...ledger.values()])
+        : undefined
+
+    // A background agent outlives the turn that started it, and a reply that
+    // asks a question spawns none yet: keep waiting until the team has run
+    // to its end, then report once.
+    if (line !== undefined) {
+      $.ui.log(line)
+      isTeamRunning = false
+      ledger = new Map()
+    }
 
     return answer
   })

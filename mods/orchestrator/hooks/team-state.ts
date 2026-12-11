@@ -240,6 +240,22 @@ export function withEnd(run: TeamRun, now: number): TeamRun {
   }
 }
 
+/**
+ * Whether the plan has run to its end: the final phase (the CTO's sign-off)
+ * has an agent, and no agent of the run still works. Between phases, when
+ * every agent so far has ended, it is not: the coordinator may work across
+ * several turns.
+ */
+export function isPlanDone(run: TeamRun): boolean {
+  const last = run.phases.length - 1
+
+  return (
+    last >= 0 &&
+    run.agents.some(agent => agent.phase === last) &&
+    !run.agents.some(agent => isBusy(agent.status))
+  )
+}
+
 /** Whether a run is going: started and not ended. */
 export function isRunActive(run: TeamRun | null): run is TeamRun {
   return run !== null && run.endedAt === undefined

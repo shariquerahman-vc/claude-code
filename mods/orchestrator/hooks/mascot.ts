@@ -90,6 +90,8 @@ export function captionOf(run: TeamRun, state: MascotState): string {
     case 'conducting':
       return [`Maestro is conducting · ${running} running`, ...(needs > 0 ? [`${needs} needs you`] : [])].join(' · ')
     case 'idle':
-      return 'Maestro is waiting for the first agent'
+      return run.agents.length === 0
+        ? 'Maestro is waiting for the first agent'
+        : 'Maestro is waiting for the next phase'
   }
 }

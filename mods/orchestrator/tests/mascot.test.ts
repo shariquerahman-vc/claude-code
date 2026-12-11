@@ -35,6 +35,7 @@ describe('mascotStateOf', () => {
   test('conducts while an agent runs, and waits before any', () => {
     expect(mascotStateOf(sampleRun)).toBe('conducting')
     expect(mascotStateOf({ ...sampleRun, agents: [] })).toBe('idle')
+    expect(captionOf({ ...sampleRun, agents: [] }, 'idle')).toBe('Maestro is waiting for the first agent')
     expect(mascotStateOf(null)).toBe('idle')
   })
 
@@ -60,5 +61,17 @@ describe('mascotStateOf', () => {
 
   test('says how many run while it conducts', () => {
     expect(captionOf(sampleRun, 'conducting')).toBe('Maestro is conducting · 2 running')
+  })
+})
+
+describe('between phases', () => {
+  test('waits for the next phase once some agents have run and none works', () => {
+    const between = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent => ({ ...agent, status: 'completed' })),
+    }
+
+    expect(mascotStateOf(between)).toBe('idle')
+    expect(captionOf(between, 'idle')).toBe('Maestro is waiting for the next phase')
   })
 })
