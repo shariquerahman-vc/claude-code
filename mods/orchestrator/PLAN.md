@@ -31,7 +31,8 @@ One mod that reads every prompt and decides how much machinery it needs:
 | 4a | Frontend Engineer | `orchestrator:frontend-engineer` | Sonnet / 3rd party | Read, Write, Edit, Bash, Grep, Glob | Builds the UI against the contracts |
 | 4b | Backend Engineer | `orchestrator:backend-engineer` | Sonnet / 3rd party | Read, Write, Edit, Bash, Grep, Glob | Builds APIs, data, services against the contracts |
 | 5 | QA Engineer | `orchestrator:qa-engineer` | Sonnet / 3rd party | Read, Write, Edit, Bash, Grep, Glob | Writes and runs tests, reports defects |
-| 6 | CTO (sign-off) | `orchestrator:cto` | Opus | Read, Grep, Glob | Final review of the diff and QA report |
+| 6 | Code Reviewer | `orchestrator:code-reviewer` | Sonnet / 3rd party | Read, Write, Edit, Bash, Grep, Glob | Reviews the diff as an outside reader, fixes real defects with minimal edits, suggests the rest |
+| 7 | CTO (sign-off) | `orchestrator:cto` | Opus | Read, Grep, Glob | Final review of the diff, the QA report and the code review |
 
 4a and 4b run in parallel. A task that is clearly one-sided (only UI, or
 only API/database) drops the engineer it does not need; a task naming neither
@@ -93,13 +94,13 @@ re-sends its context, and much of it is cache reads.
 | Coordinator (main thread) | session's | 6k + 1.5k per agent | (in) |
 | **Medium total** | | **~245k** | **~44k** |
 
-The total is **~290k tokens** for a medium full-stack task, shown as a range of
+The total is **~340k tokens** for a medium full-stack task, shown as a range of
 0.6× to 1.8× (**~175k–520k**), because agent loops vary widely. Small is
 ~150k, large ~700k. The prompt's own length is added to every agent's input.
 
 Where it shows:
 
-- a toast when the team is triggered: `Orchestrator: 6 agents · ~290k tokens (175k–520k)`
+- a toast when the team is triggered: `Orchestrator: 7 agents · ~337k tokens (202k–606k)`
 - the full table, which the coordinator prints once before the first agent
 - `/orchestrate <task>`: the same table as a **dry run**, spending nothing
 - after the run: one transcript line with the **actual** tokens per agent
@@ -113,6 +114,7 @@ Where it shows:
 | `frontendModel` | `sonnet` | Alias or model-router id |
 | `backendModel` | `sonnet` | Alias or model-router id |
 | `qaModel` | `sonnet` | Alias or model-router id |
+| `reviewerModel` | `sonnet` | Alias or model-router id: an outside model for the code review |
 
 A malformed model id falls back to `sonnet` and is logged. Architect stays
 Sonnet; Product Expert and CTO stay Opus, as specified.
@@ -125,7 +127,7 @@ Sonnet; Product Expert and CTO stay Opus, as specified.
 | `hooks/hooks.json` | names `register.ts` *(written)* |
 | `hooks/limits.ts` | named constants *(written)* |
 | `hooks/classify.ts` | `classify(text)` → `{ isHeavyCoding, areas, size }` |
-| `hooks/roles.ts` | the six role specs: prompt, tools, model, token base |
+| `hooks/roles.ts` | the seven role specs: prompt, tools, model, token base |
 | `hooks/estimate.ts` | `estimate(roles, size, promptTokens)` → rows, total, range |
 | `hooks/plan.ts` | the markdown table, toast line, the coordinator's hidden instructions, and the phases (`phasesOf`) both the plan and the team view read |
 | `hooks/register.ts` | `session.start` (register agents and `/orchestrate`), `prompt.submit`, `command.run`, `agent.spawn`, `agent.report`, `turn.complete`, and the team view's `ui.render` and `ui.key`; the run's atoms and the helpers that take `$` sit here because a hook module's scan reads an atom only where it is declared |
@@ -153,7 +155,7 @@ All pure logic (classify, estimate, plan) is immutable and unit-tested;
 
 ## Risks / open points
 
-- **Cost**: a medium team run is roughly 300k tokens, two of the roles on
+- **Cost**: a medium team run is roughly 340k tokens, two of the roles on
   Opus. `mode: manual` is the cheap setting.
 - **False positives** in `auto`: a prompt like "fix the API test" may trigger
   the team. The thresholds are constants and easy to tune.

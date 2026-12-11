@@ -17,7 +17,7 @@ describe('teamPromptFor', () => {
     const team = teamPromptFor(typed(TASK), {})
 
     expect(team?.text).toBe(TASK)
-    expect(team?.summary).toMatch(/^Orchestrator: 6 agents · ~\d+k tokens/)
+    expect(team?.summary).toMatch(/^Orchestrator: 7 agents · ~\d+k tokens/)
     expect(team?.instructions).toContain('orchestrator:solutions-architect')
   })
 

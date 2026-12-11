@@ -8,11 +8,11 @@ tier('user')
 const MODELS = new Map(ROLES.map(role => [role.key as string, role.defaultModel]))
 
 describe('estimate', () => {
-  test('a medium full team costs about 290k tokens', () => {
+  test('a medium full team costs about 340k tokens', () => {
     const result = estimate(ROLES, MODELS, 'medium', 0)
 
-    expect(result.total).toBe(289_000)
-    expect(result.rows).toHaveLength(6)
+    expect(result.total).toBe(336_500)
+    expect(result.rows).toHaveLength(7)
   })
 
   test('size scales every role', () => {
@@ -20,15 +20,15 @@ describe('estimate', () => {
     const large = estimate(ROLES, MODELS, 'large', 0)
 
     expect(small.total).toBeLessThan(estimate(ROLES, MODELS, 'medium', 0).total)
-    expect(large.total).toBeGreaterThan(650_000)
-    expect(large.total).toBeLessThan(750_000)
+    expect(large.total).toBeGreaterThan(750_000)
+    expect(large.total).toBeLessThan(900_000)
   })
 
   test('the prompt is added to every role\'s input', () => {
     const base = estimate(ROLES, MODELS, 'medium', 0)
     const heavier = estimate(ROLES, MODELS, 'medium', 1_000)
 
-    expect(heavier.total - base.total).toBe(6_000)
+    expect(heavier.total - base.total).toBe(7_000)
   })
 
   test('a team without one engineer costs less', () => {

@@ -87,6 +87,7 @@ const FULL_TEAM = [
   'frontend-engineer',
   'backend-engineer',
   'qa-engineer',
+  'code-reviewer',
   'cto',
 ]
 
@@ -125,7 +126,7 @@ function runOf(stored: ReadonlyMap<string, unknown>) {
 }
 
 describe('register', () => {
-  test('session start registers the six role agents on their models', { options: { backendModel: 'kimi-k2' } }, async ($, on) => {
+  test('session start registers the seven role agents on their models', { options: { backendModel: 'kimi-k2', reviewerModel: 'glm-4.6' } }, async ($, on) => {
     const registered = engine(on)
 
     await $.session.start(SESSION)
@@ -139,6 +140,7 @@ describe('register', () => {
       'frontend-engineer': 'sonnet',
       'backend-engineer': 'kimi-k2',
       'qa-engineer': 'sonnet',
+      'code-reviewer': 'glm-4.6',
     })
   })
 
@@ -272,7 +274,7 @@ describe('team view', () => {
 
     expect(runOf(stored)?.endedAt).toBeUndefined()
     expect(runOf(stored)?.agents[0]?.status).toBe('completed')
-    expect(statuses.at(-1)).toContain('Orchestrator · phase 2/6')
+    expect(statuses.at(-1)).toContain('Orchestrator · phase 2/7')
   })
 
   test('the run ends once the sign-off has ended', async ($, on) => {
@@ -286,8 +288,8 @@ describe('team view', () => {
     await $.turn.complete(TURN_DONE)
 
     expect(runOf(stored)?.endedAt).toBeDefined()
-    expect(runOf(stored)?.agents).toHaveLength(7)
-    expect(statuses.at(-1)).toContain('Orchestrator · done · 7 agents')
+    expect(runOf(stored)?.agents).toHaveLength(8)
+    expect(statuses.at(-1)).toContain('Orchestrator · done · 8 agents')
   })
   test('the poll reads the running team into the run, and stops once it ended', async ($, on) => {
     const { stored, statuses, listed, clock } = viewEngine(on)

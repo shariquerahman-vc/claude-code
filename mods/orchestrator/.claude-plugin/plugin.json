@@ -1,7 +1,7 @@
 {
   "name": "orchestrator",
   "version": "0.1.0",
-  "description": "Picks the model for each part of a task: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
+  "description": "Picks the model for each part of a task: a heavy coding prompt is run by a team of role agents (Solutions Architect, Frontend, Backend, QA and an outside Code Reviewer on Sonnet or a third-party model; Product Expert and CTO on Opus), and every plan comes with a token estimate. A team view pane follows each run: phases, agents, tokens against the estimate, and each agent's brief and report.",
   "author": {
     "name": "sharique"
   },
@@ -35,6 +35,13 @@
       "type": "string",
       "title": "QA Engineer's model",
       "description": "sonnet, or a third-party model id served by tools/model-router.",
+      "default": "sonnet",
+      "required": false
+    },
+    "reviewerModel": {
+      "type": "string",
+      "title": "Code Reviewer's model",
+      "description": "sonnet, or a third-party model id served by tools/model-router, for a review from outside the team's own models.",
       "default": "sonnet",
       "required": false
     }

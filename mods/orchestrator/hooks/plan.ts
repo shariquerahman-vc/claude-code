@@ -39,6 +39,7 @@ export const PHASES: readonly (readonly string[])[] = [
   ['cto'],
   ['frontend-engineer', 'backend-engineer'],
   ['qa-engineer'],
+  ['code-reviewer'],
   ['cto'],
 ]
 
@@ -48,6 +49,7 @@ export const PHASE_NOTES: readonly string[] = [
   'review the design: APPROVE, or CHANGES REQUIRED (send it back to the architect, once)',
   'implement against the contracts, in parallel',
   'tests against the acceptance criteria',
+  'review the diff as an outside reader and fix the real defects it finds; suggest the rest',
   'sign off the finished work against the requirements',
 ]
 
@@ -58,6 +60,7 @@ export const PHASE_TITLES: readonly string[] = [
   'CTO review',
   'Implement',
   'QA',
+  'Code review',
   'Sign-off',
 ]
 

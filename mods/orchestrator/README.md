@@ -11,7 +11,8 @@ and every plan comes with a token estimate.
 | 3 | `orchestrator:cto` (reviews the design) | Opus |
 | 4 | `orchestrator:frontend-engineer` + `orchestrator:backend-engineer`, in parallel | Sonnet, or a third-party model |
 | 5 | `orchestrator:qa-engineer` | Sonnet, or a third-party model |
-| 6 | `orchestrator:cto` (signs off the work) | Opus |
+| 6 | `orchestrator:code-reviewer`: reviews the diff from outside the team and fixes the real defects it finds | Sonnet, or a third-party model |
+| 7 | `orchestrator:cto` (signs off the work) | Opus |
 
 The main session coordinates: it spawns each phase with the Agent tool and
 writes self-contained briefs, since agents do not see the conversation. A task
@@ -32,7 +33,7 @@ short prompt, a slash command, and a prompt from another plugin or a
 notification are left alone. `team:` with nothing after it does nothing.
 
 A heavy prompt gets a hidden plan attached for the model, and a toast such as
-`Orchestrator: 6 agents · ~289k tokens (173k–520k)`.
+`Orchestrator: 7 agents · ~337k tokens (202k–606k)`.
 
 ## Team view
 
@@ -74,7 +75,7 @@ turns: between phases the run stays open and Maestro waits for the next one.
 
 Each role has a base cost for a medium task, scaled by size (small x0.5,
 medium x1, large x2.5), plus the prompt's own tokens in every role's input and
-the coordinator's share. A medium full-stack task is about **290k tokens**,
+the coordinator's share. A medium full-stack task is about **340k tokens**,
 shown with a range of 0.6x to 1.8x, because agent loops vary. After the run, one
 transcript line gives the **actual** tokens per role to compare against.
 
@@ -94,6 +95,7 @@ transcript line gives the **actual** tokens per role to compare against.
 | `frontendModel` | `sonnet` | The Frontend Engineer's model: an alias or a model id. |
 | `backendModel` | `sonnet` | The Backend Engineer's model. |
 | `qaModel` | `sonnet` | The QA Engineer's model. |
+| `reviewerModel` | `sonnet` | The Code Reviewer's model: set a third-party id for a review from outside the models that built the change. |
 
 A malformed id falls back to `sonnet`. The architect stays on Sonnet and the
 Product Expert and CTO on Opus.
@@ -107,7 +109,7 @@ the coordinator runs it again on Sonnet.
 
 ## Cost
 
-A medium team run is roughly 300k tokens, with two roles on Opus. `manual`
+A medium team run is roughly 340k tokens, with two roles on Opus. `manual`
 mode keeps it for the tasks you pick.
 
 ## Development

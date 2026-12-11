@@ -34,6 +34,7 @@ const ROLE_COLORS: Readonly<Record<Scheme, Readonly<Record<RoleKey, string>>>> =
     'frontend-engineer': '#4FD8C4',
     'backend-engineer': '#FF9B6A',
     'qa-engineer': '#B5E36B',
+    'code-reviewer': '#F38BA8',
   },
   light: {
     'product-expert': '#6D3FD1',
@@ -42,6 +43,7 @@ const ROLE_COLORS: Readonly<Record<Scheme, Readonly<Record<RoleKey, string>>>> =
     'frontend-engineer': '#00756A',
     'backend-engineer': '#B44A12',
     'qa-engineer': '#4D7A0E',
+    'code-reviewer': '#B4245D',
   },
 }
 

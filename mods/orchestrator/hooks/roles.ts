@@ -7,6 +7,7 @@ export type RoleKey =
   | 'frontend-engineer'
   | 'backend-engineer'
   | 'qa-engineer'
+  | 'code-reviewer'
 
 export type Role = {
   readonly key: RoleKey
@@ -123,6 +124,25 @@ export const ROLES: readonly Role[] = [
     modelOption: 'qaModel',
     baseInput: 45_000,
     baseOutput: 8_000,
+  },
+  {
+    key: 'code-reviewer',
+    title: 'Code Reviewer',
+    description: 'Reviews the finished diff as an outside reader and fixes the real defects it finds, before sign-off.',
+    prompt:
+      'You are an independent senior code reviewer: you did not build this change. ' +
+      'Read the whole diff of the work (git diff, and the new files the brief names) ' +
+      'against the requirements in the brief. Look for real defects: bugs, unhandled ' +
+      'errors, security holes, missing or broken tests, code that ignores the ' +
+      'conventions of the codebase. Fix each real defect yourself with the smallest ' +
+      'edit, then run the project\'s typecheck, lint and tests and keep them passing. ' +
+      'Leave style preferences and redesigns alone: list them as suggestions. Report ' +
+      `every finding as fixed or suggested, with file and line. ${HANDOFF}`,
+    tools: BUILDER,
+    defaultModel: 'sonnet',
+    modelOption: 'reviewerModel',
+    baseInput: 40_000,
+    baseOutput: 6_000,
   },
 ]
 
