@@ -17,6 +17,8 @@ export type TeamAgent = {
   /** Its final report, cut to `REPORT_MAX_CHARS`, once it has reported. */
   readonly report?: string
   readonly tokens: number
+  /** The tool it waits for the person to allow, while it waits. */
+  readonly needs?: string
   /** Cumulative token readings, oldest first. */
   readonly samples: readonly number[]
 }

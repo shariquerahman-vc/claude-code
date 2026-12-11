@@ -47,7 +47,7 @@ export const PERSONAL_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridg
 /** The team view pane's id, and how wide it docks at most. */
 export const PANE_ID = 'orchestrator-team'
 export const PANE_TITLE = 'Orchestrator team'
-export const PANE_COLUMNS = 56
+export const PANE_COLUMNS = 74
 
 /** How often a running team's agents are read for the pane, in milliseconds. */
 export const POLL_MS = 2_000
@@ -55,8 +55,15 @@ export const POLL_MS = 2_000
 /** Below this many columns the board drops the model and sparkline columns. */
 export const WIDE_MIN_COLUMNS = 60
 
+/** Below this many columns the header shows Maestro in one line, not three. */
+export const HEADER_MIN_COLUMNS = 52
+
 /** Width of the board's token sparkline, in cells. */
 export const SPARK_WIDTH = 8
+
+/** Width of the token bar, in cells: on the board, and in a compact seat. */
+export const BAR_WIDTH = 40
+export const COMPACT_BAR_WIDTH = 20
 
 /** How much of a brief and of a report the run keeps, in characters. */
 export const BRIEF_MAX_CHARS = 4_000

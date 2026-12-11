@@ -126,6 +126,11 @@ export const ROLES: readonly Role[] = [
   },
 ]
 
+/** A role's title by its key (`cto` is `CTO`); the key itself for a role not in the team. */
+export function roleTitleOf(key: string): string {
+  return ROLES.find(role => role.key === key)?.title ?? key
+}
+
 /** The agent type the Agent tool dispatches a role as. */
 export function agentTypeOf(role: Role): string {
   return `${PLUGIN}:${role.key}`

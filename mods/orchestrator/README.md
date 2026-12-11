@@ -40,11 +40,23 @@ A team run opens a pane beside the chat (inline where the terminal is too
 narrow to dock) and keeps the status line current, so several agents on one
 task are easy to follow:
 
-- the phase timeline: `✓` done, `●` running, `✗` failed, `○` pending;
-- one row per agent: role, model, time, tokens, a token sparkline and what it
-  is doing now, with the running total set against the estimate;
+- **Maestro**, the team's conductor, in the header: conducting `(◕◡◕)╱`,
+  needs you `(•◡•)?`, takes a bow `(^◡^)✦`, stopped `(×_×)!`, waiting `(-◡-)`,
+  with a line on what it is doing; its one-line form leads the status line;
+- the phase timeline: `✓` done, the active phase as a filled chip, `✗` failed,
+  `○` pending;
+- a token bar stacked by role and set against the estimate;
+- one row per agent, in its role's colour: model, time, tokens, a sparkline
+  and what it is doing now, then grey rows for the roles still to come;
+- a filled **needs you** chip on an agent waiting for you to allow a tool,
+  counted in the status line until the call runs;
 - the details of one agent: the brief it was given and the report it handed
   back, and a button to open its transcript.
+
+Each role has its own colour, bright on a dark terminal and deep on a light
+one; states use the theme's own colours. The scheme comes from Claude Code's
+`theme` setting, else `COLORFGBG`, else dark. `NO_COLOR` draws no colour, and a
+locale that is not UTF-8 gets the ASCII Maestro `[o_o]/`.
 
 Keys, while the pane has the keyboard: `j`/`k` or the arrows select an agent,
 `Enter` opens its details, `Esc` goes back, `v` opens its transcript and `b`

@@ -107,4 +107,57 @@ describe('team pane', () => {
     expect((await ui.find({ type: 'Text', text: /No team run yet/ }))?.text).toBeDefined()
     await ui.unmount()
   })
+
+  test('shows Maestro, the stacked total and the roles still to come', async ($, on) => {
+    memoryState(on, { 'orchestrator.run': RUN })
+    mock.clock(on, { now: 300_000 })
+
+    const ui = await $.ui.mount({ ...PANE, props: props(80) })
+
+    expect((await ui.find({ type: 'Text', text: /Maestro is conducting · 2 running/ }))?.text).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /│◕◡◕│/ }))?.text).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /█+.*░+ 143k \/ ~289k tok/ }))?.text).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /○ QA Engineer/ }))?.text).toContain('—')
+    expect((await ui.find({ type: 'Text', text: /○ CTO/ }))?.text).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('puts a needs-you chip on an agent waiting for the person', async ($, on) => {
+    const waiting = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent => (agent.id === 'a5' ? { ...agent, needs: 'Bash' } : agent)),
+    }
+    memoryState(on, { 'orchestrator.run': { shape: 'run-1', value: waiting } })
+    mock.clock(on, { now: 300_000 })
+
+    const ui = await $.ui.mount({ ...PANE, props: props(80) })
+    const row = (await ui.find({ type: 'Text', text: /◆ Backend Engineer/ }))?.text ?? ''
+
+    expect(row).toContain('kimi-k2')
+    expect(row).toContain('needs you')
+    expect((await ui.find({ type: 'Text', text: /Maestro needs you: Backend Engineer wants Bash/ }))?.text).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('fits the needs-you chip and the header into a tight pane', async ($, on) => {
+    const waiting = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent => (agent.id === 'a5' ? { ...agent, needs: 'Bash' } : agent)),
+    }
+    memoryState(on, { 'orchestrator.run': { shape: 'run-1', value: waiting } })
+    mock.clock(on, { now: 300_000 })
+
+    const tight = await $.ui.mount({ ...PANE, props: props(62) })
+    const row = (await tight.find({ type: 'Text', text: /◆ Backend Engineer/ }))?.text ?? ''
+    await tight.unmount()
+
+    const narrow = await $.ui.mount({ ...PANE, props: props(48) })
+    const header = await narrow.find({ type: 'Text', text: /\(•◡•\)\? Orchestrator team/ })
+    await narrow.unmount()
+
+    expect(row).toContain(' you ')
+    expect(row).not.toContain('needs you')
+    expect(row.length).toBeLessThanOrEqual(62)
+    expect(header?.text).toBeDefined()
+  })
 })

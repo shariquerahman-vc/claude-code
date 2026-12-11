@@ -14,6 +14,8 @@ import {
   POLL_MS,
   VIEW_ARGUMENT,
 } from './limits'
+import { mascotStateOf, miniMascotOf } from './mascot'
+import { type Look, isAsciiOf, isColorlessOf, schemeOf } from './palette'
 import { viewAfterKey } from './pane-keys'
 import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
@@ -26,8 +28,10 @@ import {
   statusLineOf,
   withEnd,
   withReport,
+  withNeeds,
   withSnapshot,
   withSpawn,
+  withoutNeeds,
 } from './team-state'
 import { teamPane } from './views/team-pane'
 
@@ -84,10 +88,64 @@ const viewAtom = atom({ plugin: 'orchestrator', key: 'view' } as const, BOARD, {
 type TeamViewHandle = {
   poll: Timer | undefined
   hasFinalStatus: boolean
+  /** The look, read once from the settings and the environment. */
+  look: Look | undefined
+  /**
+   * The ids of the agents waiting for the person, so a tool call reads no
+   * state; undefined until first read from the run (after a reload too).
+   */
+  needing: ReadonlySet<string> | undefined
 }
 
 function newHandle(): TeamViewHandle {
-  return { poll: undefined, hasFinalStatus: false }
+  return { poll: undefined, hasFinalStatus: false, look: undefined, needing: undefined }
+}
+
+/** The agents waiting for the person, from the handle, else read once from the run. */
+async function needingOf($: EngineInterface, handle: TeamViewHandle): Promise<ReadonlySet<string>> {
+  if (handle.needing === undefined) {
+    const run = await read($, runAtom)
+
+    handle.needing = new Set(
+      (run?.agents ?? []).filter(agent => agent.needs !== undefined).map(agent => agent.id),
+    )
+  }
+
+  return handle.needing
+}
+
+/**
+ * How the view draws: dark or light from the `/config` menu's `theme` row or
+ * the terminal's COLORFGBG, no colour under NO_COLOR, ASCII Maestro in a
+ * locale that is not UTF-8. Read once and kept. Each read stands alone: one a
+ * surface does not answer (a test, a remote client) counts as unset, so it
+ * falls to that value's default and the others still count.
+ */
+async function lookOf($: EngineInterface, handle: TeamViewHandle): Promise<Look> {
+  if (handle.look !== undefined) {
+    return handle.look
+  }
+
+  // The scan lists the variables a module reads, so each name is written out.
+  const unset = (): undefined => undefined
+  const [rows, colorFgBg, noColor, lcAll, lcCtype, lang] = await Promise.all([
+    $.config.list().catch(unset),
+    $.env.get('COLORFGBG').catch(unset),
+    $.env.get('NO_COLOR').catch(unset),
+    $.env.get('LC_ALL').catch(unset),
+    $.env.get('LC_CTYPE').catch(unset),
+    $.env.get('LANG').catch(unset),
+  ])
+  const theme = rows?.find(row => row.key === 'theme')?.value
+  const locale = [lcAll, lcCtype, lang].find(value => value !== undefined && value !== '')
+
+  handle.look = {
+    scheme: schemeOf(theme, colorFgBg),
+    isColorless: isColorlessOf(noColor),
+    isAscii: isAsciiOf(locale),
+  }
+
+  return handle.look
 }
 
 function messageOf(error: unknown): string {
@@ -105,12 +163,52 @@ async function openPane($: EngineInterface): Promise<boolean> {
  * Puts the run's summary in the status line. A run that has ended shows it
  * only when `isFinal`: a late event must not bring back a cleared line.
  */
-async function showStatus($: EngineInterface, isFinal = false): Promise<void> {
+async function showStatus(
+  $: EngineInterface,
+  handle: TeamViewHandle,
+  isFinal = false,
+): Promise<void> {
   const run = await read($, runAtom)
 
   if (run !== null && (isFinal || run.endedAt === undefined)) {
-    $.ui.status(statusLineOf(run))
+    const look = await lookOf($, handle)
+    const mascot = miniMascotOf(mascotStateOf(run), 0, look.isAscii)
+
+    $.ui.status(`${mascot} ${statusLineOf(run)}`)
   }
+}
+
+/** Marks a team agent as waiting for the person to allow `tool`. */
+async function markNeeds(
+  $: EngineInterface,
+  handle: TeamViewHandle,
+  agentId: string,
+  tool: string,
+): Promise<void> {
+  const run = await read($, runAtom)
+
+  if (!isRunActive(run) || !run.agents.some(agent => agent.id === agentId)) {
+    return
+  }
+
+  await update($, runAtom, current =>
+    isRunActive(current) ? withNeeds(current, agentId, tool) : current,
+  )
+  handle.needing = new Set([...(await needingOf($, handle)), agentId])
+  await showStatus($, handle)
+}
+
+/** Clears an agent's wait for the person; writes nothing when it was not waiting. */
+async function clearNeeds($: EngineInterface, handle: TeamViewHandle, agentId: string): Promise<void> {
+  const needing = await needingOf($, handle)
+
+  if (!needing.has(agentId)) {
+    return
+  }
+
+  handle.needing = new Set([...needing].filter(id => id !== agentId))
+  await update($, runAtom, current => (current === null ? null : withoutNeeds(current, agentId)))
+  await showStatus($, handle)
 }
 
 /** Runs the team view's part of a hook; a failure is logged, never thrown into the hook. */
@@ -149,7 +247,7 @@ async function tick($: EngineInterface, handle: TeamViewHandle): Promise<void> {
   }
 
   await snapshot($)
-  await showStatus($)
+  await showStatus($, handle)
 }
 
 /**
@@ -175,7 +273,7 @@ async function endRun($: EngineInterface, handle: TeamViewHandle): Promise<void>
 
   const now = await $.clock.now()
   await update($, runAtom, run => (isRunActive(run) ? withEnd(run, now) : run))
-  await showStatus($, true)
+  await showStatus($, handle, true)
   handle.hasFinalStatus = true
 }
 
@@ -244,10 +342,11 @@ async function beginRun(
     if (!(isJoining && isRunActive(existing))) {
       await update($, runAtom, () => startRun(now, team.phases, team.estimate))
       await update($, viewAtom, () => BOARD)
+      handle.needing = new Set()
     }
 
     ensurePoll($, handle)
-    await showStatus($)
+    await showStatus($, handle)
     await openPane($)
   } catch (error: unknown) {
     $.ui.log(`${PLUGIN}: could not open the team view: ${messageOf(error)}`)
@@ -378,7 +477,7 @@ export function register(on: On, options: PluginOptions): void {
             : run,
         )
         ensurePoll($, handle)
-        await showStatus($)
+        await showStatus($, handle)
       })
     }
 
@@ -401,7 +500,7 @@ export function register(on: On, options: PluginOptions): void {
             : run,
         )
         ensurePoll($, handle)
-        await showStatus($)
+        await showStatus($, handle)
       })
     }
 
@@ -441,12 +540,55 @@ export function register(on: On, options: PluginOptions): void {
     return answer
   })
 
+  // The person's answer to a team agent's permission ask is awaited by the
+  // engine after these hooks: until then the agent needs them.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const agentId = e.agent_id
+
+    if (agentId === undefined) {
+      return next(e)
+    }
+
+    await guarded($, () => markNeeds($, handle, agentId, e.tool_name))
+
+    const result = await next(e)
+
+    // A hook beneath settled it: nobody is asked.
+    if (result.decision !== undefined) {
+      await guarded($, () => clearNeeds($, handle, agentId))
+    }
+
+    return result
+  })
+
+  // The asked call running, or the agent's next call after a refusal, ends the wait.
+  on('tool.call', async ($, e, next) => {
+    const agentId = e.agentId
+
+    if (agentId !== undefined) {
+      await guarded($, () => clearNeeds($, handle, agentId))
+    }
+
+    return next(e)
+  })
+
+  on('tool.run', async ($, e, next) => {
+    const agentId = e.agentId
+
+    if (agentId !== undefined) {
+      await guarded($, () => clearNeeds($, handle, agentId))
+    }
+
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
     const kit = $.ui.resolve(e)
-    const [run, view, now] = await Promise.all([
+    const [run, view, now, look] = await Promise.all([
       read($, runAtom),
       read($, viewAtom),
       $.clock.now(),
+      lookOf($, handle),
     ])
 
     return teamPane(
@@ -455,6 +597,8 @@ export function register(on: On, options: PluginOptions): void {
       view,
       { bodyColumns: e.props.bodyColumns, placement: e.props.placement },
       now,
+      // The baton swings with each read of the team, which redraws the pane.
+      { look, frame: Math.floor(now / POLL_MS) % 2 },
       {
         onBack: () => {
           void update($, viewAtom, current => ({ ...current, mode: 'board' as const })).catch(

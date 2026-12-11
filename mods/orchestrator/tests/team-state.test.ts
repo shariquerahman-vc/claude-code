@@ -11,8 +11,12 @@ import {
   roleOf,
   startRun,
   statusLineOf,
+  isNeeding,
   tokensOf,
+  upcomingOf,
   withEnd,
+  withNeeds,
+  withoutNeeds,
   withReport,
   withSnapshot,
   withSpawn,
@@ -276,5 +280,51 @@ describe('statusLineOf', () => {
     run = withEnd(run, 2)
 
     expect(statusLineOf(run)).toBe('Orchestrator · done · 1 agent · 1 phase failed · 0 tok')
+  })
+})
+
+describe('needs you', () => {
+  test('marks and clears an agent waiting for the person', () => {
+    const run = withNeeds(spawn(fresh(), 'a', 'cto'), 'a', 'Bash')
+
+    expect(isNeeding(run, 'a')).toBe(true)
+    expect(statusLineOf(run)).toBe('Orchestrator · phase 3/6 · 1 running · 1 needs you · 0 tok')
+    expect(isNeeding(withoutNeeds(run, 'a'), 'a')).toBe(false)
+    expect('needs' in (withoutNeeds(run, 'a').agents[0] ?? {})).toBe(false)
+  })
+
+  test('a report or the end of the run clears the wait', () => {
+    const run = withNeeds(spawn(fresh(), 'a', 'cto'), 'a', 'Bash')
+
+    expect(isNeeding(done(run, 'a'), 'a')).toBe(false)
+    expect(isNeeding(withEnd(run, 1), 'a')).toBe(false)
+    expect(isNeeding(null, 'a')).toBe(false)
+  })
+})
+
+describe('upcomingOf', () => {
+  test('lists the roles still to run, from the phase the run is in', () => {
+    let run = done(spawn(fresh(), 'a', 'product-expert'), 'a')
+    run = spawn(run, 'b', 'frontend-engineer')
+
+    expect(upcomingOf(run)).toEqual([
+      { role: 'backend-engineer', phase: 3 },
+      { role: 'qa-engineer', phase: 4 },
+      { role: 'cto', phase: 5 },
+    ])
+  })
+
+  test('lists none once the run has ended', () => {
+    expect(upcomingOf(withEnd(fresh(), 1))).toEqual([])
+  })
+})
+
+describe('needs you after the agent stops', () => {
+  test('an agent the list shows ended or idle waits for nobody', () => {
+    const run = withNeeds(spawn(fresh(), 'a', 'cto'), 'a', 'Bash')
+
+    expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'killed' }], 5), 'a')).toBe(false)
+    expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'idle' }], 5), 'a')).toBe(false)
+    expect(isNeeding(withSnapshot(run, [{ id: 'a', status: 'running' }], 5), 'a')).toBe(true)
   })
 })

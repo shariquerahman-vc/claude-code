@@ -179,7 +179,7 @@ describe('team view', () => {
 
     expect(opened).toEqual([PANE_ID])
     expect(runOf(stored)?.agents).toEqual([])
-    expect(statuses.at(-1)).toMatch(/^Orchestrator · phase 1\/\d/)
+    expect(statuses.at(-1)).toMatch(/^\(-◡-\) Orchestrator · phase 1\/\d/)
   })
 
   test('a prompt that is not for the team opens nothing', async ($, on) => {
@@ -385,5 +385,63 @@ describe('team view', () => {
     } as never)
 
     expect(statuses).toEqual([])
+  })
+
+  test('a permission ask marks the agent as needing you, and the call running clears it', async ($, on) => {
+    const { stored, statuses } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    on('classic.PermissionRequest', () => ({}) as never)
+    on('tool.run', () => ({ result: {} }) as never)
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'b',
+      description: 'd',
+      subagentType: 'orchestrator:backend-engineer',
+      provider: { kind: 'model' },
+    } as never)
+
+    await $.classic.PermissionRequest({
+      agent_id: 'a1',
+      agent_type: 'orchestrator:backend-engineer',
+      tool_name: 'Bash',
+      tool_input: { command: 'npm test' },
+    } as never)
+
+    const needsOf = () =>
+      (stored.get('orchestrator.run') as { value: { agents: { needs?: string }[] } }).value.agents[0]?.needs
+    expect(needsOf()).toBe('Bash')
+    expect(statuses.at(-1)).toMatch(/^\(•◡•\)\? Orchestrator · .*1 needs you/)
+
+    await $.tool.run({ tool_use_id: 't2', tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+
+    expect(needsOf()).toBeUndefined()
+  })
+
+  test('an ask a hook beneath settles marks nobody', async ($, on) => {
+    const { stored } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    on('classic.PermissionRequest', () => ({ decision: { behavior: 'allow' } }) as never)
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'b',
+      description: 'd',
+      subagentType: 'orchestrator:backend-engineer',
+      provider: { kind: 'model' },
+    } as never)
+
+    await $.classic.PermissionRequest({
+      agent_id: 'a1',
+      agent_type: 'orchestrator:backend-engineer',
+      tool_name: 'Bash',
+      tool_input: {},
+    } as never)
+
+    expect(
+      (stored.get('orchestrator.run') as { value: { agents: { needs?: string }[] } }).value.agents[0]?.needs,
+    ).toBeUndefined()
   })
 })

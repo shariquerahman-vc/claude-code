@@ -138,11 +138,53 @@ export function withReport(
   },
 ): TeamRun {
   return withAgent(run, report.id, agent => ({
-    ...agent,
+    ...withoutNeedsOf(agent),
     status: report.status === 'stopped' ? 'killed' : report.status,
     endedAt: agent.endedAt ?? report.now,
     report: report.text.slice(0, REPORT_MAX_CHARS),
   }))
+}
+
+/** An agent with no wait for the person. */
+function withoutNeedsOf(agent: TeamAgent): TeamAgent {
+  const { needs: _needs, ...rest } = agent
+
+  return rest
+}
+
+/** The run with an agent waiting for the person to allow `tool`. */
+export function withNeeds(run: TeamRun, id: string, tool: string): TeamRun {
+  return withAgent(run, id, agent => ({ ...agent, needs: tool }))
+}
+
+/** The run with an agent no longer waiting for the person. */
+export function withoutNeeds(run: TeamRun, id: string): TeamRun {
+  return withAgent(run, id, withoutNeedsOf)
+}
+
+/** Whether an agent of the run waits for the person now. */
+export function isNeeding(run: TeamRun | null, id: string): boolean {
+  return run?.agents.some(agent => agent.id === id && agent.needs !== undefined) ?? false
+}
+
+/**
+ * The roles the plan has yet to run, from the phase the run is in: a role of
+ * a phase that has no agent there yet. None once the run has ended.
+ */
+export function upcomingOf(run: TeamRun): readonly { role: string; phase: number }[] {
+  if (run.endedAt !== undefined) {
+    return []
+  }
+
+  const current = currentPhaseOf(run)
+
+  return run.phases.flatMap((phase, index) =>
+    index < current
+      ? []
+      : phase.roles
+          .filter(role => !run.agents.some(agent => agent.phase === index && agent.role === role))
+          .map(role => ({ role, phase: index })),
+  )
 }
 
 /**
@@ -169,8 +211,9 @@ export function withSnapshot(
       // has ended stays ended, with the status it reported.
       const status = ENDED_STATUSES.has(agent.status) ? agent.status : row.status
 
+      // An agent that is no longer working waits for nobody.
       return {
-        ...agent,
+        ...(isBusy(status) ? agent : withoutNeedsOf(agent)),
         status,
         label: row.label ?? agent.label,
         tokens: spentOf(agent, row),
@@ -191,8 +234,8 @@ export function withEnd(run: TeamRun, now: number): TeamRun {
     endedAt: now,
     agents: run.agents.map(agent =>
       isBusy(agent.status)
-        ? { ...agent, status: 'killed', endedAt: agent.endedAt ?? now }
-        : agent,
+        ? { ...withoutNeedsOf(agent), status: 'killed', endedAt: agent.endedAt ?? now }
+        : withoutNeedsOf(agent),
     ),
   }
 }
@@ -273,11 +316,13 @@ export function statusLineOf(run: TeamRun): string {
   }
 
   const running = run.agents.filter(agent => isBusy(agent.status)).length
+  const needs = run.agents.filter(agent => agent.needs !== undefined).length
 
   return [
     'Orchestrator',
     `phase ${currentPhaseOf(run) + 1}/${run.phases.length}`,
     ...(running > 0 ? [`${running} running`] : []),
+    ...(needs > 0 ? [`${needs} needs you`] : []),
     tokens,
   ].join(' · ')
 }
