@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Starts Claude Code with third-party models available in /model.
+#
+# Makes sure *our* model-router is running on 127.0.0.1 (starting it in the
+# background if not), then runs `claude` with ANTHROPIC_BASE_URL pointed at it.
+# Claude models keep your subscription login; the models in the router's config
+# go to their providers with their own API keys. All arguments pass to claude.
+#
+# A per-user secret ties the three together: the router needs it to spend a
+# provider key, Claude Code sends it on every request, and the router proves it
+# holds it before this script trusts whatever answers on the port.
+set -euo pipefail
+umask 077
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cli=(node "$root/src/cli.ts")
+port="$("${cli[@]}" port)"
+url="http://127.0.0.1:${port}"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude-model-router"
+token_file="${state_dir}/token"
+readonly START_ATTEMPTS=50
+readonly START_WAIT_SECONDS=0.1
+
+mkdir -p "$state_dir"
+chmod 700 "$state_dir"
+
+if [[ ! -s "$token_file" ]]; then
+  node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' >"$token_file"
+fi
+token="$(<"$token_file")"
+
+# Prints "ours", "other" (something answers but cannot prove the token) or "none".
+router_state() {
+  local nonce expected answer
+  nonce="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(16).toString("hex"))')"
+  expected="$(MR_TOKEN="$token" MR_NONCE="$nonce" node -e \
+    'const c=require("node:crypto");process.stdout.write(c.createHmac("sha256",process.env.MR_TOKEN).update(process.env.MR_NONCE).digest("hex"))')"
+  # --noproxy: the router is on this machine; an http_proxy must not carry the check.
+  answer="$(curl --noproxy '*' --silent --max-time 1 "${url}/__model-router/health?nonce=${nonce}" 2>/dev/null)" || {
+    echo none
+    return
+  }
+
+  if [[ "$answer" == *"\"proof\":\"${expected}\""* ]]; then echo ours; else echo other; fi
+}
+
+state="$(router_state)"
+
+if [[ "$state" == "other" ]]; then
+  echo "claude-models: something else is answering on ${url} and cannot prove it is your router;" >&2
+  echo "claude-models: not starting claude, so your login is not sent to it. Check: lsof -i tcp:${port}" >&2
+  exit 1
+fi
+
+if [[ "$state" == "none" ]]; then
+  "${cli[@]}" check >/dev/null || {
+    echo "claude-models: some API keys are not set; run: node $root/src/cli.ts check" >&2
+  }
+  MODEL_ROUTER_TOKEN="$token" nohup "${cli[@]}" serve >>"${state_dir}/router.log" 2>&1 &
+
+  for _ in $(seq 1 "$START_ATTEMPTS"); do
+    state="$(router_state)"
+    [[ "$state" == "none" ]] || break
+    sleep "$START_WAIT_SECONDS"
+  done
+
+  if [[ "$state" != "ours" ]]; then
+    echo "claude-models: model-router did not start ($state); see ${state_dir}/router.log" >&2
+    exit 1
+  fi
+fi
+
+custom_headers="x-model-router-token: ${token}"
+if [[ -n "${ANTHROPIC_CUSTOM_HEADERS:-}" ]]; then
+  custom_headers="${ANTHROPIC_CUSTOM_HEADERS}"$'\n'"${custom_headers}"
+fi
+
+ANTHROPIC_BASE_URL="$url" ANTHROPIC_CUSTOM_HEADERS="$custom_headers" exec claude "$@"

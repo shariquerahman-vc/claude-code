@@ -3,6 +3,7 @@
 declare global {
   var process: {
     env: Record<string, string | undefined>;
+    exitCode?: number;
   };
 }
 
@@ -86,8 +87,10 @@ Environment Variables:
   }
   console.log("[DEBUG] GitHub token found");
 
-  const owner = "anthropics";
-  const repo = "claude-code";
+  // The repository the workflow runs in, so a fork acts on its own issues.
+  const [owner = "anthropics", repo = "claude-code"] = (
+    process.env.GITHUB_REPOSITORY ?? "anthropics/claude-code"
+  ).split("/");
   const dryRun = process.env.DRY_RUN !== "false";
   const maxIssueNumber = parseInt(process.env.MAX_ISSUE_NUMBER || "4050", 10);
   const minIssueNumber = parseInt(process.env.MIN_ISSUE_NUMBER || "1", 10);
@@ -207,7 +210,11 @@ Environment Variables:
   );
 }
 
-backfillDuplicateComments().catch(console.error);
+// A failure must fail the job, not end it green.
+backfillDuplicateComments().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
 // Make it a module
 export {};

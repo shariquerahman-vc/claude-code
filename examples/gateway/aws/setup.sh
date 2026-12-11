@@ -63,7 +63,7 @@ DOCKERFILE="${DOCKERFILE:-./Dockerfile}"
 CLAUDE_BINARY="${CLAUDE_BINARY:-./claude}"                 # prebuilt linux-x64 Claude Code release binary (includes the gateway subcommand)
 DIST_URL="${DIST_URL:-}"                                   # optional: download URL, used only if $CLAUDE_BINARY is missing
 DIST_SHA256="${DIST_SHA256:-}"                             # REQUIRED with DIST_URL: expected sha256 of the binary (verified fail-closed)
-DIST_SHA256="${DIST_SHA256,,}"                                # normalize to lowercase — openssl emits lowercase hex; some tools (PowerShell Get-FileHash) publish uppercase
+DIST_SHA256="$(printf '%s' "$DIST_SHA256" | tr '[:upper:]' '[:lower:]')"   # normalize to lowercase (portable: macOS ships bash 3.2, which has no ${var,,}) — openssl emits lowercase hex; some tools (PowerShell Get-FileHash) publish uppercase
 # Obtain DIST_SHA256 out-of-band — never from the server that serves DIST_URL.
 # For binaries from the standard Claude Code release channel, verify the
 # release's GPG-signed manifest.json and copy the platform checksum from it:
@@ -242,7 +242,7 @@ for required in AWS_REGION ACCOUNT_ID VPC_ID PRIVATE_SUBNETS CORP_CIDR VERSION; 
       ACCOUNT_ID)      echo "       Could not resolve it from STS — is the AWS CLI authenticated? (aws sts get-caller-identity)" >&2 ;;
       VPC_ID)          echo "       Set it to the VPC from the prerequisites, e.g. export VPC_ID=vpc-..." >&2 ;;
       PRIVATE_SUBNETS) echo "       Set it to two+ private subnet IDs in different AZs, e.g. export PRIVATE_SUBNETS='subnet-a subnet-b'" >&2 ;;
-      CORP_CIDR)       echo "       Set it to your corporate network CIDR (the ALB's :443 ingress source), e.g. export CORP_CIDR=10.0.0.0/8" >&2 ;;
+      CORP_CIDR)       echo "       Set it to your corporate network CIDR (the ALB's :443 ingress source), e.g. export CORP_CIDR=203.0.113.0/24 (a range that does not include the ALB's own subnets)" >&2 ;;
       VERSION)         echo "       Set it to the gateway release version — it tags the image you build and push, e.g. export VERSION=<version>" >&2 ;;
     esac
     exit 1

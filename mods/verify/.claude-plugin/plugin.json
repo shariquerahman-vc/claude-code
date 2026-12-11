@@ -1,0 +1,24 @@
+{
+  "name": "verify",
+  "version": "0.1.0",
+  "description": "Runs your checks (typecheck, lint, tests) right after Claude edits or writes a file and hands any failure straight back to Claude, so it fixes its own mistakes before it reports the work done.",
+  "author": {
+    "name": "sharique"
+  },
+  "userConfig": {
+    "commands": {
+      "type": "string",
+      "title": "Checks to run after an edit",
+      "description": "One check per entry, written \"extensions: command\", for example \"ts,tsx: npx tsc --noEmit\" or \"py: ruff check {file}\". The command runs in the working directory after Claude edits or writes a file with one of those extensions; {file} becomes the edited file's path, quoted. Nothing runs for a file no entry names.",
+      "multiple": true,
+      "default": []
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "title": "Seconds a check may run",
+      "description": "A check still running after this long is stopped and reported as timed out.",
+      "required": false,
+      "default": 60
+    }
+  }
+}

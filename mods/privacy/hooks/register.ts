@@ -146,7 +146,12 @@ export function register(on: On, options: PluginOptions): void {
     )
       ? refusal
       : verdict
-  })
+  }).catch(($, e, next) =>
+    // A guard that fails is skipped and the call goes on unjudged: refuse instead.
+    next.called
+      ? next(e)
+      : { decision: 'deny', reason: 'privacy could not check this call, so it was refused' },
+  )
 
   // No call on `$` here: a hook that call reached would run with this one left out.
   // A refusal is a value, so that the call resolves with `deny` and never rejects.

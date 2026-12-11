@@ -1,0 +1,80 @@
+# orchestrator
+
+Picks the model for each part of a task. A prompt that reads as heavy coding
+work is run by a team of role agents, each on the model that suits the role,
+and every plan comes with a token estimate.
+
+| Phase | Agent type | Model |
+| --- | --- | --- |
+| 1 | `orchestrator:product-expert` | Opus |
+| 2 | `orchestrator:solutions-architect` | Sonnet |
+| 3 | `orchestrator:cto` (reviews the design) | Opus |
+| 4 | `orchestrator:frontend-engineer` + `orchestrator:backend-engineer`, in parallel | Sonnet, or a third-party model |
+| 5 | `orchestrator:qa-engineer` | Sonnet, or a third-party model |
+| 6 | `orchestrator:cto` (signs off the work) | Opus |
+
+The main session coordinates: it spawns each phase with the Agent tool and
+writes self-contained briefs, since agents do not see the conversation. A task
+that is clearly UI-only or API-only drops the engineer it does not need.
+
+> **The main session's model is yours.** A mod has no way to change it; use
+> `/model`. The orchestrator chooses models for the agents it spawns.
+
+## How a prompt is routed
+
+A local check, with no model call, runs on each prompt you type. It is heavy
+coding work when it has at least 8 words, a build verb as a whole word
+(`implement`, `build`, `refactor`, `fix`, ... and their endings, so "address"
+is not "add") and at least 2 distinct code nouns (`api`, `component`, `schema`,
+...). A prompt that starts as a question or a request to explain ("how does...",
+"why...", "can you explain..."), a trivial edit (typo, rename, formatting), a
+short prompt, a slash command, and a prompt from another plugin or a
+notification are left alone. `team:` with nothing after it does nothing.
+
+A heavy prompt gets a hidden plan attached for the model, and a toast such as
+`Orchestrator: 6 agents · ~289k tokens (173k–520k)`.
+
+## Token estimate
+
+Each role has a base cost for a medium task, scaled by size (small x0.5,
+medium x1, large x2.5), plus the prompt's own tokens in every role's input and
+the coordinator's share. A medium full-stack task is about **290k tokens**,
+shown with a range of 0.6x to 1.8x, because agent loops vary. After the run, one
+transcript line gives the **actual** tokens per role to compare against.
+
+## Use
+
+- `/orchestrate`: the team and the model each role runs on.
+- `/orchestrate <task>`: the plan and estimate for a task, a dry run that
+  spends nothing, and whether the team would run for it.
+- `team: <task>`: forces the team for one prompt, in either mode.
+
+## Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `auto` | `auto`: heavy coding prompts get the team. `manual`: only `team:` prompts do. |
+| `frontendModel` | `sonnet` | The Frontend Engineer's model: an alias or a model id. |
+| `backendModel` | `sonnet` | The Backend Engineer's model. |
+| `qaModel` | `sonnet` | The QA Engineer's model. |
+
+A malformed id falls back to `sonnet`. The architect stays on Sonnet and the
+Product Expert and CTO on Opus.
+
+### Third-party models
+
+Set an engineer's option to an id from `tools/model-router`'s config, for
+example `glm-4.6`, and start Claude Code with `tools/model-router/bin/claude-models`
+so the id is served. Without the router, that role fails with a model error and
+the coordinator runs it again on Sonnet.
+
+## Cost
+
+A medium team run is roughly 300k tokens, with two roles on Opus. `manual`
+mode keeps it for the tasks you pick.
+
+## Development
+
+    claude plugin validate mods/orchestrator
+    claude plugin test mods/orchestrator
+    claude --plugin-dir mods/orchestrator
