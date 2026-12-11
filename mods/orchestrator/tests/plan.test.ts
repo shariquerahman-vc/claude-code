@@ -3,8 +3,17 @@ import { describe, expect, test, tier } from 'claude-code/testing'
 import { actualsLine, teamStateOf, withTeam } from '../hooks/actuals'
 import { classify } from '../hooks/classify'
 import { estimate } from '../hooks/estimate'
-import { formatTokens, instructionsOf, summaryOf, tableOf } from '../hooks/plan'
-import { ROLES } from '../hooks/roles'
+import {
+  PHASES,
+  PHASE_NOTES,
+  PHASE_TITLES,
+  formatTokens,
+  instructionsOf,
+  phasesOf,
+  summaryOf,
+  tableOf,
+} from '../hooks/plan'
+import { ROLES, rolesFor } from '../hooks/roles'
 
 tier('user')
 
@@ -17,10 +26,17 @@ describe('plan', () => {
     expect(formatTokens(12_400)).toBe('12k')
   })
 
+  test('keeps counts under 1k exact and rounds from 1k to the nearest thousand', () => {
+    expect(formatTokens(999)).toBe('999')
+    expect(formatTokens(1_000)).toBe('1k')
+    expect(formatTokens(1_499)).toBe('1k')
+    expect(formatTokens(1_500)).toBe('2k')
+  })
+
   test('summarises the team and the range on one line', () => {
     const line = summaryOf(estimate(ROLES, MODELS, 'medium', 0))
 
-    expect(line).toBe('Orchestrator: 6 agents · ~289k tokens (173k–520k)')
+    expect(line).toBe('Orchestrator: 7 agents · ~337k tokens (202k–606k)')
   })
 
   test('tables every role and the total', () => {
@@ -28,7 +44,8 @@ describe('plan', () => {
 
     expect(table).toContain('| Solutions Architect | sonnet |')
     expect(table).toContain('| CTO | opus |')
-    expect(table).toContain('**~289k**')
+    expect(table).toContain('| Code Reviewer | sonnet |')
+    expect(table).toContain('**~337k**')
   })
 
   test('orders the phases and runs the engineers together', () => {
@@ -36,10 +53,18 @@ describe('plan', () => {
 
     expect(text).toContain('1. orchestrator:product-expert')
     expect(text).toContain('4. orchestrator:frontend-engineer + orchestrator:backend-engineer')
-    expect(text).toContain('6. orchestrator:cto')
+    expect(text).toContain('6. orchestrator:code-reviewer')
+    expect(text).toContain('7. orchestrator:cto')
     expect(text.indexOf('orchestrator:solutions-architect')).toBeLessThan(
       text.indexOf('orchestrator:qa-engineer'),
     )
+  })
+
+  test('tells the coordinator to pause the team on a usage limit', () => {
+    const text = instructionsOf(classify(TASK), estimate(ROLES, MODELS, 'medium', 0))
+
+    expect(text).toContain('usage or rate limit, the team is paused')
+    expect(text).toContain('resume each paused agent')
   })
 
   test('leaves a missing engineer out of the phases', () => {
@@ -140,5 +165,29 @@ describe('plan', () => {
     )
 
     expect([...ledger.keys()]).toEqual(['new'])
+  })
+})
+
+describe('phasesOf', () => {
+  test('has a title and a note for each of the seven phases', () => {
+    expect(PHASE_TITLES).toHaveLength(PHASES.length)
+    expect(PHASE_NOTES).toHaveLength(PHASES.length)
+  })
+
+  test('lists all seven phases for the full team, the code review before the sign-off', () => {
+    const phases = phasesOf(estimate(ROLES, MODELS, 'medium', 0))
+
+    expect(phases.map(phase => phase.number)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(phases.map(phase => phase.title)).toEqual([
+      'Product', 'Architect', 'CTO review', 'Implement', 'QA', 'Code review', 'Sign-off',
+    ])
+    expect(phases[5]?.roles).toEqual(['code-reviewer'])
+    expect(phases[3]?.roles).toEqual(['frontend-engineer', 'backend-engineer'])
+  })
+
+  test('drops the engineer a one-sided task does not need, and keeps the phase', () => {
+    const phases = phasesOf(estimate(rolesFor(['backend']), MODELS, 'medium', 0))
+
+    expect(phases[3]?.roles).toEqual(['backend-engineer'])
   })
 })

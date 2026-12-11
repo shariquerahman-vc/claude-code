@@ -1,9 +1,10 @@
 import type { PluginOptions } from 'claude-code'
 
+import type { TeamEstimate, TeamPhase } from '../types'
 import { classify } from './classify'
 import { estimate, tokensOfText } from './estimate'
 import { FORCE_PREFIX, PERSONAL_ORIGINS } from './limits'
-import { instructionsOf, summaryOf } from './plan'
+import { instructionsOf, phasesOf, summaryOf } from './plan'
 import { ROLES, modelOf, rolesFor } from './roles'
 
 /** What of a `prompt.submit` input the decision reads. */
@@ -19,6 +20,9 @@ export type TeamPrompt = {
   readonly text: string
   readonly instructions: string
   readonly summary: string
+  /** The phases the task needs and the token estimate, for the team view. */
+  readonly phases: readonly TeamPhase[]
+  readonly estimate: TeamEstimate
 }
 
 export function modelsOf(options: PluginOptions): ReadonlyMap<string, string> {
@@ -73,6 +77,8 @@ export function teamPromptFor(
         text,
         instructions: instructionsOf(classification, planned),
         summary: summaryOf(planned),
+        phases: phasesOf(planned),
+        estimate: { total: planned.total, low: planned.low, high: planned.high },
       }
     : undefined
 }

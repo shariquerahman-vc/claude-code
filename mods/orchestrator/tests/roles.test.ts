@@ -27,6 +27,16 @@ describe('roles', () => {
     expect(modelOf(role('qa-engineer'), options)).toBe('qwen3-coder')
   })
 
+  test('lets the code reviewer take an outside model, and gives it the tools to fix', () => {
+    const reviewer = role('code-reviewer')
+
+    expect(modelOf(reviewer, {})).toBe('sonnet')
+    expect(modelOf(reviewer, { reviewerModel: 'glm-4.6' })).toBe('glm-4.6')
+    expect(reviewer.tools).toContain('Edit')
+    expect(reviewer.tools).toContain('Bash')
+    expect(reviewer.area).toBeUndefined()
+  })
+
   test('falls back to Sonnet for a malformed or missing model', () => {
     expect(modelOf(role('frontend-engineer'), {})).toBe('sonnet')
     expect(modelOf(role('frontend-engineer'), { frontendModel: 'bad model; rm -rf' })).toBe('sonnet')
@@ -41,7 +51,8 @@ describe('roles', () => {
   test('drops the engineer a one-sided task does not need', () => {
     expect(rolesFor(['frontend']).map(one => one.key)).not.toContain('backend-engineer')
     expect(rolesFor(['backend']).map(one => one.key)).not.toContain('frontend-engineer')
-    expect(rolesFor(['frontend', 'backend'])).toHaveLength(6)
+    expect(rolesFor(['frontend', 'backend'])).toHaveLength(7)
+    expect(rolesFor(['frontend']).map(one => one.key)).toContain('code-reviewer')
   })
 
   test('keeps the planning and review roles read-only', () => {
