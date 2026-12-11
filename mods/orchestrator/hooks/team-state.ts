@@ -4,7 +4,7 @@ import { BRIEF_MAX_CHARS, PLUGIN, REPORT_MAX_CHARS } from './limits'
 import { formatTokens } from './plan'
 
 /** Where a phase of the timeline stands. */
-export type PhaseState = 'pending' | 'active' | 'done' | 'failed'
+export type PhaseState = 'pending' | 'active' | 'paused' | 'done' | 'failed'
 
 /** The part of `$.agent.list()`'s entries the run reads. */
 export type ListedAgent = {
@@ -18,6 +18,28 @@ export type ListedAgent = {
 
 const FAILED_STATUSES: ReadonlySet<string> = new Set(['failed', 'killed'])
 const ENDED_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'killed'])
+
+/** The status of an agent that stopped on a usage or rate limit: it can resume after the reset. */
+export const PAUSED = 'paused'
+
+const LIMIT_PATTERN =
+  /rate[_ ]?limit|usage limit|weekly limit|session limit|hit your [a-z ]*limit|\b429\b|quota|credit balance|out of (?:tokens|credits)/i
+const RESETS_PATTERN = /resets? (?:at |on )?([^·()\n]+?)\s*(?:[·(\n]|$)/i
+
+/**
+ * Why a failed agent stopped, when it was a usage or rate limit rather than
+ * its work: `usage limit · resets Dec 12 at 10:30pm`. Undefined for any other
+ * failure.
+ */
+export function limitOf(text: string): string | undefined {
+  if (!LIMIT_PATTERN.test(text)) {
+    return undefined
+  }
+
+  const resets = RESETS_PATTERN.exec(text)?.[1]?.trim()
+
+  return resets === undefined || resets === '' ? 'usage limit' : `usage limit · resets ${resets}`
+}
 
 export function isBusy(status: string): boolean {
   return BUSY_STATUSES.has(status)
@@ -137,12 +159,27 @@ export function withReport(
     readonly now: number
   },
 ): TeamRun {
-  return withAgent(run, report.id, agent => ({
-    ...withoutNeedsOf(agent),
-    status: report.status === 'stopped' ? 'killed' : report.status,
-    endedAt: agent.endedAt ?? report.now,
-    report: report.text.slice(0, REPORT_MAX_CHARS),
-  }))
+  const pause = report.status === 'failed' ? limitOf(report.text) : undefined
+
+  return withAgent(run, report.id, agent => {
+    const base = { ...withoutNeedsOf(agent), report: report.text.slice(0, REPORT_MAX_CHARS) }
+
+    // A limit is not the agent's failure: it is paused, to resume after the reset.
+    return pause === undefined
+      ? {
+          ...withoutPauseOf(base),
+          status: report.status === 'stopped' ? 'killed' : report.status,
+          endedAt: agent.endedAt ?? report.now,
+        }
+      : { ...base, status: PAUSED, pause }
+  })
+}
+
+/** An agent with no pause. */
+function withoutPauseOf(agent: TeamAgent): TeamAgent {
+  const { pause: _pause, ...rest } = agent
+
+  return rest
 }
 
 /** An agent with no wait for the person. */
@@ -209,11 +246,15 @@ export function withSnapshot(
 
       // A list read before an agent's report must not undo it: an agent that
       // has ended stays ended, with the status it reported.
-      const status = ENDED_STATUSES.has(agent.status) ? agent.status : row.status
+      // A paused agent stays paused until it works again (it was resumed).
+      const isKept =
+        ENDED_STATUSES.has(agent.status) || (agent.status === PAUSED && !isBusy(row.status))
+      const status = isKept ? agent.status : row.status
+      const kept = status === PAUSED ? agent : withoutPauseOf(agent)
 
       // An agent that is no longer working waits for nobody.
       return {
-        ...(isBusy(status) ? agent : withoutNeedsOf(agent)),
+        ...(isBusy(status) ? kept : withoutNeedsOf(kept)),
         status,
         label: row.label ?? agent.label,
         tokens: spentOf(agent, row),
@@ -252,7 +293,7 @@ export function isPlanDone(run: TeamRun): boolean {
   return (
     last >= 0 &&
     run.agents.some(agent => agent.phase === last) &&
-    !run.agents.some(agent => isBusy(agent.status))
+    !run.agents.some(agent => isBusy(agent.status) || agent.status === PAUSED)
   )
 }
 
@@ -281,7 +322,7 @@ export function phaseStatesOf(run: TeamRun): readonly PhaseState[] {
       role => !agents.some(agent => agent.role === role),
     )
 
-    if (agents.some(agent => isBusy(agent.status)) || (isMissingRole && run.endedAt === undefined)) {
+    if (agents.some(agent => isBusy(agent.status))) {
       return 'active'
     }
 
@@ -290,6 +331,14 @@ export function phaseStatesOf(run: TeamRun): readonly PhaseState[] {
 
       return latest === undefined ? [] : [latest]
     })
+
+    if (newest.some(agent => agent.status === PAUSED)) {
+      return 'paused'
+    }
+
+    if (isMissingRole && run.endedAt === undefined) {
+      return 'active'
+    }
 
     return newest.some(agent => FAILED_STATUSES.has(agent.status)) ? 'failed' : 'done'
   })
@@ -302,6 +351,12 @@ export function currentPhaseOf(run: TeamRun): number {
 
   if (active >= 0) {
     return active
+  }
+
+  const paused = states.indexOf('paused')
+
+  if (paused >= 0) {
+    return paused
   }
 
   const open = states.findIndex(state => state === 'failed' || state === 'pending')
@@ -333,12 +388,15 @@ export function statusLineOf(run: TeamRun): string {
 
   const running = run.agents.filter(agent => isBusy(agent.status)).length
   const needs = run.agents.filter(agent => agent.needs !== undefined).length
+  const paused = run.agents.filter(agent => agent.status === PAUSED)
+  const resets = paused.map(agent => agent.pause).find(pause => pause?.includes('resets'))
 
   return [
     'Orchestrator',
     `phase ${currentPhaseOf(run) + 1}/${run.phases.length}`,
     ...(running > 0 ? [`${running} running`] : []),
     ...(needs > 0 ? [`${needs} needs you`] : []),
+    ...(paused.length > 0 ? [`paused${resets === undefined ? '' : `, ${resets.replace('usage limit · ', '')}`}`] : []),
     tokens,
   ].join(' · ')
 }

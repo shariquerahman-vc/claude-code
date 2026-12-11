@@ -33,6 +33,7 @@ import {
   withSpawn,
   withoutNeeds,
 } from './team-state'
+import { teamBand } from './views/team-band'
 import { teamPane } from './views/team-pane'
 
 const COMMAND = 'orchestrate'
@@ -78,6 +79,9 @@ const runAtom = atom({ plugin: 'orchestrator', key: 'run' } as const, null, { sh
 
 /** What the pane shows of the run: the board, or one agent's details. */
 const viewAtom = atom({ plugin: 'orchestrator', key: 'view' } as const, BOARD, { shape: 'view-1' })
+
+/** Whether the team view pane is open: the band offers to reopen it while it is not. */
+const paneOpenAtom = atom({ plugin: 'orchestrator', key: 'isPaneOpen' } as const, false)
 
 /**
  * What the team view keeps outside the engine's state: the timer that reads
@@ -156,7 +160,20 @@ function messageOf(error: unknown): string {
 async function openPane($: EngineInterface): Promise<boolean> {
   const placed = await $.ui.open({ id: PANE_ID, title: PANE_TITLE, columns: PANE_COLUMNS })
 
+  if (placed.isPlaced) {
+    await update($, paneOpenAtom, () => true)
+  }
+
   return placed.isPlaced
+}
+
+/**
+ * Closes the team view and records it. A plugin's own hooks do not hear its
+ * own close, so the `ui.close` hook below covers only the person's.
+ */
+async function closePane($: EngineInterface): Promise<void> {
+  await $.ui.close({ id: PANE_ID })
+  await update($, paneOpenAtom, () => false)
 }
 
 /**
@@ -618,6 +635,10 @@ export function register(on: On, options: PluginOptions): void {
       // The baton swings with each read of the team, which redraws the pane.
       { look, frame: Math.floor(now / POLL_MS) % 2 },
       {
+        onClose: () =>
+          closePane($).catch((error: unknown) =>
+            $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`),
+          ),
         onBack: () => {
           void update($, viewAtom, current => ({ ...current, mode: 'board' as const })).catch(
             (error: unknown) => $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`),
@@ -637,11 +658,46 @@ export function register(on: On, options: PluginOptions): void {
     )
   })
 
+  // The person's own close (the surface's close mark) records it too, so the band takes over.
+  on('ui.close', async ($, e, next) => {
+    const closed = await next(e)
+
+    if (e.id === PANE_ID) {
+      await guarded($, async () => {
+        await update($, paneOpenAtom, () => false)
+      })
+    }
+
+    return closed
+  })
+
+  // While a run goes and its pane is closed, one row above the prompt offers it back.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const [run, isPaneOpen] = await Promise.all([read($, runAtom), read($, paneOpenAtom)])
+
+    if (e.props.hasSurvey || isPaneOpen || !isRunActive(run)) {
+      return next(e)
+    }
+
+    return teamBand($.ui.resolve(e), run, await lookOf($, handle), () =>
+      openPane($).catch((error: unknown) =>
+        $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`),
+      ),
+    )
+  })
+
   on('ui.key', { component: 'Pane', requestId: PANE_ID }, async ($, e, next) => {
     const [run, view] = await Promise.all([read($, runAtom), read($, viewAtom)])
     // A chord (ctrl+j, a capital J) is not the pane's key.
-    const after =
-      e.ctrl || e.meta || e.shift ? undefined : viewAfterKey(run, view, e.key)
+    const hasModifier = e.ctrl === true || e.meta === true || e.shift === true
+    const after = hasModifier ? undefined : viewAfterKey(run, view, e.key)
+
+    // Escape on the board closes the pane; in an agent's details it goes back.
+    if (after === undefined && !hasModifier && e.key === 'escape' && view.mode === 'board') {
+      await closePane($)
+
+      return {}
+    }
 
     if (after === undefined) {
       return next(e)

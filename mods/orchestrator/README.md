@@ -60,8 +60,15 @@ one; states use the theme's own colours. The scheme comes from Claude Code's
 locale that is not UTF-8 gets the ASCII Maestro `[o_o]/`.
 
 Keys, while the pane has the keyboard: `j`/`k` or the arrows select an agent,
-`Enter` opens its details, `Esc` goes back, `v` opens its transcript and `b`
-goes back. The status line reads `Orchestrator · phase 4/6 · 2 running · 143k tok`
+`Enter` opens its details, `v` opens its transcript, and `Esc` or `b` goes
+back. On the board, `Esc` or the Close button (`x`) closes the pane. While a
+run goes and its pane is closed, a row above the prompt shows Maestro, the
+run's status and an **Open team view** button.
+
+When the account hits a usage or rate limit, the agents it stops are shown as
+**paused** (`‖`), with when the limit resets, not as failed. Maestro rests
+`(-_-)z`, the run stays open, and the coordinator is told to start no other
+agent and to resume the paused ones after the reset. The status line reads `Orchestrator · phase 4/6 · 2 running · 143k tok`
 during the run and a summary after it, until your next prompt.
 
 `/orchestrate view` opens the pane again, for example after you closed it or

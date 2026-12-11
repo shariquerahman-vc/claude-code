@@ -13,6 +13,7 @@ import {
   statusLineOf,
   isNeeding,
   isPlanDone,
+  limitOf,
   tokensOf,
   upcomingOf,
   withEnd,
@@ -349,5 +350,45 @@ describe('isPlanDone', () => {
     expect(isPlanDone(late)).toBe(false)
     late = withEnd(late, 1)
     expect(isPlanDone(late)).toBe(true)
+  })
+})
+
+const LIMIT_TEXT =
+  "Agent terminated early due to an API error: You've hit your weekly limit · resets Dec 12 at 10:30pm (Asia/Calcutta) (error type rate_limit, HTTP 429)"
+
+describe('usage limits', () => {
+  test('reads a usage or rate limit, and when it resets, from the error', () => {
+    expect(limitOf(LIMIT_TEXT)).toBe('usage limit · resets Dec 12 at 10:30pm')
+    expect(limitOf('API Error: 429 rate_limit_error')).toBe('usage limit')
+    expect(limitOf('TypeError: x is undefined')).toBeUndefined()
+  })
+
+  test('pauses an agent that stopped on a limit, instead of failing it', () => {
+    const run = withReport(spawn(fresh(), 'a', 'cto'), { id: 'a', status: 'failed', text: LIMIT_TEXT, now: 5 })
+
+    expect(run.agents[0]).toMatchObject({ status: 'paused', pause: 'usage limit · resets Dec 12 at 10:30pm' })
+    expect(run.agents[0]?.endedAt).toBeUndefined()
+    expect(phaseStatesOf(run)[2]).toBe('paused')
+    expect(currentPhaseOf(run)).toBe(2)
+    expect(statusLineOf(run)).toBe('Orchestrator · phase 3/6 · paused, resets Dec 12 at 10:30pm · 0 tok')
+  })
+
+  test('keeps it paused while the list says failed, and resumes it once it runs', () => {
+    const paused = withReport(spawn(fresh(), 'a', 'cto'), { id: 'a', status: 'failed', text: LIMIT_TEXT, now: 5 })
+
+    expect(withSnapshot(paused, [{ id: 'a', status: 'failed' }], 6).agents[0]?.status).toBe('paused')
+
+    const resumed = withSnapshot(paused, [{ id: 'a', status: 'running' }], 7).agents[0]
+    expect(resumed?.status).toBe('running')
+    expect(resumed?.pause).toBeUndefined()
+  })
+
+  test('a paused agent keeps the run from ending, even with the sign-off done', () => {
+    const roles = PHASES.flatMap(phase => phase.roles)
+    let run = roles.reduce((current, role, index) => done(spawn(current, `id${index}`, role), `id${index}`), fresh())
+    expect(isPlanDone(run)).toBe(true)
+
+    run = withReport(spawn(run, 'late', 'qa-engineer'), { id: 'late', status: 'failed', text: LIMIT_TEXT, now: 9 })
+    expect(isPlanDone(run)).toBe(false)
   })
 })

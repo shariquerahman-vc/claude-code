@@ -75,3 +75,18 @@ describe('between phases', () => {
     expect(captionOf(between, 'idle')).toBe('Maestro is waiting for the next phase')
   })
 })
+
+describe('paused', () => {
+  test('rests while the team waits for a usage limit to reset', () => {
+    const paused = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent =>
+        agent.id === 'a5' ? { ...agent, status: 'paused', pause: 'usage limit · resets Dec 12 at 10:30pm' } : agent,
+      ),
+    }
+
+    expect(mascotStateOf(paused)).toBe('paused')
+    expect(captionOf(paused, 'paused')).toBe('Maestro paused the team: usage limit · resets Dec 12 at 10:30pm')
+    expect(mascotLines('paused', 0, false)[1]).toBe('│-_-│z')
+  })
+})

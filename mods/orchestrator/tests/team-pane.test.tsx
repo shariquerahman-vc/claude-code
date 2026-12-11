@@ -160,4 +160,83 @@ describe('team pane', () => {
     expect(row.length).toBeLessThanOrEqual(62)
     expect(header?.text).toBeDefined()
   })
+
+  test('shows a paused agent and its reset, not a failure', async ($, on) => {
+    const paused = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent =>
+        agent.id === 'a5' ? { ...agent, status: 'paused', pause: 'usage limit · resets Dec 12 at 10:30pm' } : agent,
+      ),
+    }
+    memoryState(on, { 'orchestrator.run': { shape: 'run-1', value: paused } })
+    mock.clock(on, { now: 300_000 })
+
+    const ui = await $.ui.mount({ ...PANE, props: props(100) })
+    const row = (await ui.find({ type: 'Text', text: /‖ Backend Engineer/ }))?.text ?? ''
+
+    expect(row).toContain('paused · resets Dec 12 at 10:30pm')
+    expect(row).not.toContain('✗')
+    await ui.unmount()
+  })
+
+  test('the Close button closes the pane, and the band then offers it back', async ($, on) => {
+    const stored = memoryState(on, { 'orchestrator.run': RUN, 'orchestrator.isPaneOpen': true })
+    mock.clock(on, { now: 300_000 })
+    const closed: string[] = []
+    on('ui.close', (_$, e) => {
+      closed.push(e.id)
+
+      return { value: undefined }
+    })
+
+    const ui = await $.ui.mount({ ...PANE, props: props(80) })
+    await ui.press({ key: 'close' })
+    await ui.unmount()
+
+    expect(closed).toEqual(['orchestrator-team'])
+    expect(stored.get('orchestrator.isPaneOpen')).toBe(false)
+  })
+})
+
+const BAND = {
+  plugin: 'orchestrator',
+  component: 'AbovePrompt',
+  surface: 'terminal',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 1 },
+} as const
+
+describe('reopen band', () => {
+  test('offers the team view back while a run goes and its pane is closed', async ($, on) => {
+    memoryState(on, { 'orchestrator.run': RUN, 'orchestrator.isPaneOpen': false })
+    mock.clock(on, { now: 300_000 })
+    const opened: string[] = []
+    on('ui.open', (_$, e) => {
+      opened.push(e.id)
+
+      return { value: { isPlaced: true } } as never
+    })
+
+    const band = await $.ui.mount(BAND as never)
+
+    expect((await band.find({ type: 'Text', text: /Orchestrator · phase 4\/6/ }))?.text).toBeDefined()
+    await band.press({ key: 'open-team-view' })
+    await band.unmount()
+
+    expect(opened).toEqual(['orchestrator-team'])
+  })
+
+  test('stays out of the way while the pane is open, or with no run going', async ($, on) => {
+    memoryState(on, { 'orchestrator.run': RUN, 'orchestrator.isPaneOpen': true })
+    mock.clock(on, { now: 300_000 })
+    on('ui.render', ($, e) => {
+      const { Text } = $.ui.resolve(e)
+
+      return <Text>engine band</Text>
+    })
+
+    const band = await $.ui.mount(BAND as never)
+
+    expect(await band.find({ type: 'Text', text: /Orchestrator ·/ })).toBeUndefined()
+    await band.unmount()
+  })
 })

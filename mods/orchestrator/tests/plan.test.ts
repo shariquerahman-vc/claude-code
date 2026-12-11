@@ -60,6 +60,13 @@ describe('plan', () => {
     )
   })
 
+  test('tells the coordinator to pause the team on a usage limit', () => {
+    const text = instructionsOf(classify(TASK), estimate(ROLES, MODELS, 'medium', 0))
+
+    expect(text).toContain('usage or rate limit, the team is paused')
+    expect(text).toContain('resume each paused agent')
+  })
+
   test('leaves a missing engineer out of the phases', () => {
     const roles = ROLES.filter(role => role.area !== 'frontend')
     const text = instructionsOf(classify(TASK), estimate(roles, MODELS, 'medium', 0))

@@ -1,16 +1,17 @@
 import type { TeamRun } from '../types'
 import { formatTokens } from './plan'
 import { roleTitleOf } from './roles'
-import { isBusy, phaseStatesOf, tokensOf } from './team-state'
+import { PAUSED, isBusy, phaseStatesOf, tokensOf } from './team-state'
 
 /** What Maestro is doing, which the run decides. */
-export type MascotState = 'conducting' | 'needs-you' | 'done' | 'failed' | 'idle'
+export type MascotState = 'conducting' | 'needs-you' | 'paused' | 'done' | 'failed' | 'idle'
 
 type Pose = { readonly face: string; readonly marks: readonly [string, string] }
 
 const POSES: Readonly<Record<MascotState, Pose>> = {
   conducting: { face: '◕◡◕', marks: ['╱', '╲'] },
   'needs-you': { face: '•◡•', marks: ['?', '?'] },
+  paused: { face: '-_-', marks: ['z', 'z'] },
   done: { face: '^◡^', marks: ['✦', '✦'] },
   failed: { face: '×_×', marks: ['!', '!'] },
   idle: { face: '-◡-', marks: [' ', ' '] },
@@ -19,6 +20,7 @@ const POSES: Readonly<Record<MascotState, Pose>> = {
 const ASCII_POSES: Readonly<Record<MascotState, Pose>> = {
   conducting: { face: 'o_o', marks: ['/', '\\'] },
   'needs-you': { face: '?_?', marks: ['?', '?'] },
+  paused: { face: '-_-', marks: ['z', 'z'] },
   done: { face: '^_^', marks: ['*', '*'] },
   failed: { face: 'x_x', marks: ['!', '!'] },
   idle: { face: '-_-', marks: [' ', ' '] },
@@ -54,7 +56,10 @@ export function miniMascotOf(state: MascotState, frame: number, isAscii: boolean
   return (isAscii ? `[${face}]${mark}` : `(${face})${mark}`).trimEnd()
 }
 
-/** Needs-you wins; then a run that ended (stopped or done); then conducting while any agent works. */
+/**
+ * Needs-you wins; then a team paused on a usage limit; then a run that ended
+ * (stopped or done); then conducting while any agent works.
+ */
 export function mascotStateOf(run: TeamRun | null): MascotState {
   if (run === null) {
     return 'idle'
@@ -62,6 +67,10 @@ export function mascotStateOf(run: TeamRun | null): MascotState {
 
   if (run.agents.some(agent => agent.needs !== undefined)) {
     return 'needs-you'
+  }
+
+  if (run.endedAt === undefined && run.agents.some(agent => agent.status === PAUSED)) {
+    return 'paused'
   }
 
   if (run.endedAt !== undefined) {
@@ -80,6 +89,11 @@ export function captionOf(run: TeamRun, state: MascotState): string {
   switch (state) {
     case 'needs-you':
       return `Maestro needs you: ${roleTitleOf(waiting?.role ?? '')} wants ${waiting?.needs ?? 'a tool'}`
+    case 'paused': {
+      const pause = run.agents.find(agent => agent.status === PAUSED)?.pause ?? 'usage limit'
+
+      return `Maestro paused the team: ${pause}`
+    }
     case 'done':
       return `Maestro takes a bow · ${run.agents.length} agents · ${formatTokens(tokensOf(run))} tok`
     case 'failed': {

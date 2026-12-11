@@ -19,6 +19,8 @@ export type TeamAgent = {
   readonly tokens: number
   /** The tool it waits for the person to allow, while it waits. */
   readonly needs?: string
+  /** Why it is paused (`status` is `paused`): the limit it hit and when that resets. */
+  readonly pause?: string
   /** Cumulative token readings, oldest first. */
   readonly samples: readonly number[]
 }
@@ -56,6 +58,8 @@ declare module 'claude-code' {
     orchestrator: {
       run: Shaped<TeamRun | null>
       view: Shaped<PaneView>
+      /** Whether the team view pane is open, for the band that reopens it. */
+      isPaneOpen: boolean
     }
   }
 }

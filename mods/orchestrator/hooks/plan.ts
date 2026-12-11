@@ -123,7 +123,10 @@ export function instructionsOf(
       'alone (goal, constraints, relevant files, what earlier phases decided). ' +
       'You coordinate and report; do not do their work yourself. If a role ' +
       'fails because its model is unavailable, run it again once with the ' +
-      'Agent tool\'s model set to "sonnet".',
+      'Agent tool\'s model set to "sonnet". If an agent stops on a usage or rate ' +
+      'limit, the team is paused: start no other agent and retry nothing; tell ' +
+      'the person when the limit resets, and resume each paused agent (send it a ' +
+      'message) once it has.',
     '',
     'Before the first agent, show the person this token estimate, as is:',
     tableOf(estimate),

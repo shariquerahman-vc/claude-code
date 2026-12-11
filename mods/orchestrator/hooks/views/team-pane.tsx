@@ -14,6 +14,7 @@ import { formatTokens } from '../plan'
 import { roleTitleOf } from '../roles'
 import { sparkOf } from '../sparkline'
 import {
+  PAUSED,
   type PhaseState,
   currentPhaseOf,
   isBusy,
@@ -35,6 +36,8 @@ export type PaneLayout = {
 
 /** What the pane's buttons do; the caller owns the effects. */
 export type PaneActions = {
+  /** Closes the pane; the press waits for it. */
+  readonly onClose: () => Promise<unknown>
   readonly onBack: () => void
   readonly onViewTranscript: (agentId: string) => void
 }
@@ -57,8 +60,14 @@ const TOKENS_WIDTH = 5
 const NEEDS_CHIP = ' needs you '
 const COMPACT_NEEDS_CHIP = ' you '
 
-const AGENT_GLYPHS: Readonly<Record<string, string>> = { completed: '✓', failed: '✗', killed: '✗' }
-const PHASE_GLYPHS: Readonly<Record<PhaseState, string>> = { done: '✓', active: '●', failed: '✗', pending: '○' }
+const AGENT_GLYPHS: Readonly<Record<string, string>> = { completed: '✓', failed: '✗', killed: '✗', paused: '‖' }
+const PHASE_GLYPHS: Readonly<Record<PhaseState, string>> = {
+  done: '✓',
+  active: '●',
+  paused: '‖',
+  failed: '✗',
+  pending: '○',
+}
 
 function glyphOf(agent: TeamAgent): string {
   if (agent.needs !== undefined) {
@@ -81,13 +90,14 @@ function statusColorOf(agent: TeamAgent, palette: Palette): string | undefined {
     return palette.failed
   }
 
-  return isBusy(agent.status) ? palette.running : palette.pending
+  return isBusy(agent.status) || agent.status === PAUSED ? palette.running : palette.pending
 }
 
 function mascotColorOf(state: MascotState, palette: Palette): string | undefined {
   const colors: Readonly<Record<MascotState, string | undefined>> = {
     conducting: palette.maestro,
     'needs-you': palette.needs,
+    paused: palette.running,
     done: palette.done,
     failed: palette.failed,
     idle: palette.dim,
@@ -136,7 +146,9 @@ export function rowSegmentsOf(
   const used = 3 + ROLE_WIDTH + 1 + MODEL_WIDTH + 1 + TIME_WIDTH + 1 + TOKENS_WIDTH + 1 + SPARK_WIDTH + 1
   const room = columns - used - 1
   const now_: Segment =
-    agent.needs === undefined
+    agent.status === PAUSED
+      ? { text: fit(`paused · ${(agent.pause ?? 'usage limit').replace('usage limit · ', '')}`, room).trimEnd(), color: palette.running }
+      : agent.needs === undefined
       ? {
           text: fit(agent.label.replace(/\s+/g, ' ').trim(), room).trimEnd(),
           color: isSelected ? palette.text : palette.dim,
@@ -239,7 +251,17 @@ function timelineOf(kit: Kit, run: TeamRun, palette: Palette): RenderElement {
           <Text color={palette.running} inverse bold>{` ${PHASE_GLYPHS.active} ${phase.title} `}</Text>
         ) : (
           line(kit, [
-            { text: `${PHASE_GLYPHS[state]} `, color: state === 'done' ? palette.done : state === 'failed' ? palette.failed : palette.pending },
+            {
+              text: `${PHASE_GLYPHS[state]} `,
+              color:
+                state === 'done'
+                  ? palette.done
+                  : state === 'failed'
+                    ? palette.failed
+                    : state === 'paused'
+                      ? palette.running
+                      : palette.pending,
+            },
             { text: phase.title, color: state === 'pending' ? palette.pending : palette.dim },
           ])
         )
@@ -260,8 +282,16 @@ function barOf(kit: Kit, run: TeamRun, palette: Palette, width: number): RenderE
   ])
 }
 
-function boardOf(kit: Kit, run: TeamRun, view: PaneView, layout: PaneLayout, now: number, style: PaneStyle): RenderElement {
-  const { Box, Text } = kit
+function boardOf(
+  kit: Kit,
+  run: TeamRun,
+  view: PaneView,
+  layout: PaneLayout,
+  now: number,
+  style: PaneStyle,
+  actions: PaneActions,
+): RenderElement {
+  const { Box, Text, Button } = kit
   const palette = paletteFor(style.look)
   const isCompact = layout.placement === 'inline' || layout.placement === 'widget'
   const columns = isCompact ? Math.min(layout.bodyColumns, WIDE_MIN_COLUMNS - 1) : layout.bodyColumns
@@ -286,7 +316,10 @@ function boardOf(kit: Kit, run: TeamRun, view: PaneView, layout: PaneLayout, now
       {orderedAgents(run).map(agent => line(kit, rowSegmentsOf(agent, now, columns, agent.id === selectedId, palette)))}
       {upcomingOf(run).map(({ role }) => line(kit, upcomingSegmentsOf(role, columns, palette)))}
       {!isCompact && <Text color={palette.dim}>{rule}</Text>}
-      <Text color={palette.dim}>j/k select · enter details</Text>
+      <Box columnGap={2}>
+        <Text color={palette.dim}>j/k select · enter details · esc close</Text>
+        <Button key="close" label="Close" hotkey="x" onPress={actions.onClose} />
+      </Box>
     </Box>
   )
 }
@@ -311,6 +344,10 @@ function detailOf(kit: Kit, run: TeamRun, view: PaneView, now: number, style: Pa
       {line(kit, [
         { text: `${glyphOf(agent)} ${agent.status}`, color: statusColorOf(agent, palette) },
         { text: ` · ${agent.model} · ${elapsedOf(agent, now)} · ${formatTokens(agent.tokens)} tok · ${phase}`, color: palette.dim },
+      ])}
+      {agent.status === PAUSED && line(kit, [
+        { text: 'Paused: ', color: palette.running },
+        { text: `${agent.pause ?? 'usage limit'}. It resumes when the coordinator messages it after the reset.` },
       ])}
       {agent.needs !== undefined && line(kit, [
         { text: 'Waiting for permission: ', color: palette.dim },
@@ -356,5 +393,5 @@ export function teamPane(
 
   return view.mode === 'detail'
     ? detailOf(kit, run, view, now, style, actions)
-    : boardOf(kit, run, view, layout, now, style)
+    : boardOf(kit, run, view, layout, now, style, actions)
 }
