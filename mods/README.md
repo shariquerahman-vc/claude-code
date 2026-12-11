@@ -18,7 +18,8 @@ source, published as it is built into the binary.
 Added in this fork, not built into Claude Code: [`verify`](verify) runs your
 checks after each `Edit` or `Write` and hands failures straight back to Claude;
 [`orchestrator`](orchestrator) runs heavy coding prompts as a team of role
-agents on Opus, Sonnet or third-party models, with a token estimate.
+agents on Opus, Sonnet or third-party models, with a token estimate and a
+team view pane that follows the agents.
 
 Each folder is a complete plugin: `.claude-plugin/plugin.json`, a
 `hooks/hooks.json` naming the module, and TypeScript under `hooks/` typed

@@ -127,9 +127,14 @@ Sonnet; Product Expert and CTO stay Opus, as specified.
 | `hooks/classify.ts` | `classify(text)` → `{ isHeavyCoding, areas, size }` |
 | `hooks/roles.ts` | the six role specs: prompt, tools, model, token base |
 | `hooks/estimate.ts` | `estimate(roles, size, promptTokens)` → rows, total, range |
-| `hooks/plan.ts` | the markdown table, toast line and the coordinator's hidden instructions |
-| `hooks/register.ts` | `session.start` (register agents and `/orchestrate`), `prompt.submit`, `command.run`, `turn.complete` |
-| `tests/*.test.ts` | classify, estimate, plan, register (via `claude plugin test`) |
+| `hooks/plan.ts` | the markdown table, toast line, the coordinator's hidden instructions, and the phases (`phasesOf`) both the plan and the team view read |
+| `hooks/register.ts` | `session.start` (register agents and `/orchestrate`), `prompt.submit`, `command.run`, `agent.spawn`, `agent.report`, `turn.complete`, and the team view's `ui.render` and `ui.key`; the run's atoms and the helpers that take `$` sit here because a hook module's scan reads an atom only where it is declared |
+| `hooks/team-state.ts` | the team view's run as pure reducers: spawn, report, snapshot, end, phase states, status line |
+| `hooks/pane-keys.ts` | `viewAfterKey`: j/k, arrows, Enter and Esc as a pure step of the pane's view |
+| `hooks/sparkline.ts`, `hooks/format.ts` | the token sparkline, durations and column fitting |
+| `hooks/views/team-pane.tsx` | the pane: board, agent details, empty state |
+| `types/index.d.ts` | the shape of the run and the pane's view, and the `orchestrator.run` and `orchestrator.view` state keys |
+| `tests/*.test.ts(x)` | classify, estimate, plan, register, team state, pane keys, pane, sparkline, format (via `claude plugin test`) |
 | `README.md` | setup, options, third-party models via model-router |
 
 All pure logic (classify, estimate, plan) is immutable and unit-tested;

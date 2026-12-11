@@ -1,8 +1,11 @@
-import { describe, expect, test, tier } from 'claude-code/testing'
+import { describe, expect, mock, test, tier } from 'claude-code/testing'
 
 tier('user')
 
 import type { On } from 'claude-code'
+
+import { memoryState } from './fixtures/memory-state'
+import { sampleRun } from './fixtures/sample-run'
 
 type Registered = { name: string; model?: string; tools?: readonly string[] }
 
@@ -27,6 +30,60 @@ function engine(on: On): Registered[] {
 }
 
 const SESSION = { cwd: '/repo' } as never
+
+const HEAVY = 'Build a login page with a JWT auth API and a users database table'
+const PANE_ID = 'orchestrator-team'
+
+type Listed = { id: string; type: string; status: string; tokenCount: number }
+
+/**
+ * The engine beneath the team view: state in memory, a held clock, a pane that
+ * opens (or has no room), a status line that records, and an agent list the
+ * test sets.
+ */
+function viewEngine(
+  on: On,
+  {
+    isPlaced = true,
+    isDropped = false,
+    initial = {},
+  }: { isPlaced?: boolean; isDropped?: boolean; initial?: Record<string, unknown> } = {},
+) {
+  engine(on)
+  const stored = memoryState(on, initial)
+  const opened: string[] = []
+  const statuses: (string | undefined)[] = []
+  const listed: { agents: Listed[] } = { agents: [] }
+  const reads = { count: 0 }
+
+  const clock = mock.clock(on)
+  on('ui.open', (_$, e) => {
+    opened.push(e.id)
+
+    return { value: { isPlaced } } as never
+  })
+  on('ui.status', (_$, e) => {
+    statuses.push(e.text)
+
+    return { value: undefined }
+  })
+  on('agent.list', () => {
+    reads.count += 1
+
+    return { value: listed.agents } as never
+  })
+  on('prompt.submit', (_$, e) =>
+    isDropped ? ({ text: e.text, drop: 'blocked' } as never) : { text: e.text },
+  )
+
+  return { stored, opened, statuses, listed, clock, reads }
+}
+
+const COMPOSER = { origin: { kind: 'composer' } }
+
+function runOf(stored: ReadonlyMap<string, unknown>) {
+  return (stored.get('orchestrator.run') as { value: { agents: { id: string; status: string }[]; endedAt?: number } | null } | undefined)?.value
+}
 
 describe('register', () => {
   test('session start registers the six role agents on their models', { options: { backendModel: 'kimi-k2' } }, async ($, on) => {
@@ -91,5 +148,242 @@ describe('register', () => {
     } as never)
 
     expect(seen).toBeUndefined()
+  })
+})
+
+describe('team view', () => {
+  test('/orchestrate view opens the pane, or says there is no room', async ($, on) => {
+    const { opened } = viewEngine(on)
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ command: 'orchestrate', args: 'view' } as never)
+
+    expect(opened).toEqual([PANE_ID])
+    expect(text).toBe('Team view opened.')
+  })
+
+  test('/orchestrate view says so when the surface has no room', async ($, on) => {
+    viewEngine(on, { isPlaced: false })
+    await $.session.start(SESSION)
+
+    const { text } = await $.command.run({ command: 'orchestrate', args: 'view' } as never)
+
+    expect(text).toContain('no room')
+  })
+
+  test('a team prompt starts a run, opens the pane and shows the status line', async ($, on) => {
+    const { stored, opened, statuses } = viewEngine(on)
+    await $.session.start(SESSION)
+
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    expect(opened).toEqual([PANE_ID])
+    expect(runOf(stored)?.agents).toEqual([])
+    expect(statuses.at(-1)).toMatch(/^Orchestrator · phase 1\/\d/)
+  })
+
+  test('a prompt that is not for the team opens nothing', async ($, on) => {
+    const { opened, stored } = viewEngine(on)
+    await $.session.start(SESSION)
+
+    await $.prompt.submit({ text: 'rename a variable', ...COMPOSER } as never)
+
+    expect(opened).toEqual([])
+    expect(runOf(stored)).toBeUndefined()
+  })
+
+  test('a prompt a hook beneath dropped starts no run', async ($, on) => {
+    const { opened, stored } = viewEngine(on, { isDropped: true })
+    await $.session.start(SESSION)
+
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    expect(opened).toEqual([])
+    expect(runOf(stored)).toBeUndefined()
+  })
+
+  test('a spawned team agent joins the run, and another agent does not', async ($, on) => {
+    const { stored } = viewEngine(on)
+    on('agent.spawn', (_$, e) => ({ model: 'opus', agentId: `id-${e.subagentType}` }) as never)
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    for (const subagentType of ['orchestrator:product-expert', 'Explore']) {
+      await $.agent.spawn({
+        tool_use_id: 't',
+        prompt: 'the brief',
+        description: 'd',
+        subagentType,
+        provider: { kind: 'model' },
+      } as never)
+    }
+
+    expect(runOf(stored)?.agents.map(agent => agent.id)).toEqual(['id-orchestrator:product-expert'])
+  })
+
+  test('the run ends when every team agent has ended', async ($, on) => {
+    const { stored, statuses, listed } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'the brief',
+      description: 'd',
+      subagentType: 'orchestrator:product-expert',
+      provider: { kind: 'model' },
+    } as never)
+
+    listed.agents = [{ id: 'a1', type: 'orchestrator:product-expert', status: 'completed', tokenCount: 900 }]
+    await $.turn.complete({
+      answer: 'ok',
+      durationMs: 1,
+      isAborted: false,
+      reason: 'answer',
+    } as never)
+
+    expect(runOf(stored)?.endedAt).toBeDefined()
+    expect(runOf(stored)?.agents[0]?.status).toBe('completed')
+    expect(statuses.at(-1)).toContain('Orchestrator · done')
+  })
+  test('the poll reads the running team into the run, and stops once it ended', async ($, on) => {
+    const { stored, statuses, listed, clock } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'the brief',
+      description: 'd',
+      subagentType: 'orchestrator:product-expert',
+      provider: { kind: 'model' },
+    } as never)
+
+    listed.agents = [{ id: 'a1', type: 'orchestrator:product-expert', status: 'running', tokenCount: 5_000 }]
+    await clock.advance(2_000)
+
+    const tokens = (stored.get('orchestrator.run') as { value: { agents: { tokens: number }[] } }).value
+      .agents[0]?.tokens
+    expect(tokens).toBe(5_000)
+    expect(statuses.at(-1)).toContain('5k tok')
+  })
+
+  test('the poll stops reading once the run has ended', async ($, on) => {
+    const { listed, clock, reads } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'b',
+      description: 'd',
+      subagentType: 'orchestrator:product-expert',
+      provider: { kind: 'model' },
+    } as never)
+    listed.agents = [{ id: 'a1', type: 'orchestrator:product-expert', status: 'completed', tokenCount: 1 }]
+    await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+
+    const before = reads.count
+    await clock.advance(10_000)
+
+    expect(reads.count).toBe(before)
+  })
+
+  test('a report records the agent\'s status and text, and stopped reads as killed', async ($, on) => {
+    const { stored } = viewEngine(on)
+    on('agent.spawn', () => ({ model: 'opus', agentId: 'a1' }) as never)
+    on('agent.report', () => ({ consumed: 'test' }) as never)
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+    await $.agent.spawn({
+      tool_use_id: 't',
+      prompt: 'b',
+      description: 'd',
+      subagentType: 'orchestrator:product-expert',
+      provider: { kind: 'model' },
+    } as never)
+
+    await $.agent.report({
+      agentId: 'a1',
+      subagentType: 'orchestrator:product-expert',
+      status: 'stopped',
+      text: 'cut short',
+      provider: { kind: 'model' },
+    } as never)
+
+    const agent = (stored.get('orchestrator.run') as { value: { agents: { status: string; report?: string }[] } }).value.agents[0]
+    expect(agent).toMatchObject({ status: 'killed', report: 'cut short' })
+  })
+
+  test('a turn the person stopped before any agent ran ends the run', async ($, on) => {
+    const { stored } = viewEngine(on)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+    await $.prompt.submit({ text: HEAVY, ...COMPOSER } as never)
+
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: true, reason: 'aborted' } as never)
+
+    expect(runOf(stored)?.endedAt).toBeDefined()
+  })
+  test('a run left active by a reload still ends when its agents have settled', async ($, on) => {
+    const settled = {
+      ...sampleRun,
+      agents: sampleRun.agents.map(agent => ({ ...agent, status: 'completed' })),
+    }
+    const { stored, statuses } = viewEngine(on, {
+      initial: { 'orchestrator.run': { shape: 'run-1', value: settled } },
+    })
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+
+    await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+
+    expect(runOf(stored)?.endedAt).toBeDefined()
+    expect(statuses.at(-1)).toContain('Orchestrator · done')
+  })
+
+  test('a run whose agents are still busy stays open', async ($, on) => {
+    const { stored } = viewEngine(on, {
+      initial: { 'orchestrator.run': { shape: 'run-1', value: sampleRun } },
+    })
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    await $.session.start(SESSION)
+
+    await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+
+    expect(runOf(stored)?.endedAt).toBeUndefined()
+  })
+
+  test('the next prompt clears the summary of a run that ended, even after a reload', async ($, on) => {
+    const ended = { ...sampleRun, endedAt: 400_000 }
+    const { statuses } = viewEngine(on, {
+      initial: { 'orchestrator.run': { shape: 'run-1', value: ended } },
+    })
+    await $.session.start(SESSION)
+
+    await $.prompt.submit({ text: 'thanks', ...COMPOSER } as never)
+
+    expect(statuses).toEqual([undefined])
+  })
+
+  test('a team agent reporting after the run ended does not bring the status line back', async ($, on) => {
+    const ended = { ...sampleRun, endedAt: 400_000 }
+    const { statuses } = viewEngine(on, {
+      initial: { 'orchestrator.run': { shape: 'run-1', value: ended } },
+    })
+    on('agent.report', () => ({ consumed: 'test' }) as never)
+    await $.session.start(SESSION)
+
+    await $.agent.report({
+      agentId: 'a4',
+      subagentType: 'orchestrator:frontend-engineer',
+      status: 'completed',
+      text: 'late',
+      provider: { kind: 'model' },
+    } as never)
+
+    expect(statuses).toEqual([])
   })
 })

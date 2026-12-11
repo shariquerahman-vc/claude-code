@@ -21,6 +21,14 @@ describe('teamPromptFor', () => {
     expect(team?.instructions).toContain('orchestrator:solutions-architect')
   })
 
+  test('hands the team view the phases and the estimate it is set against', () => {
+    const team = teamPromptFor(typed(TASK), {})
+
+    expect(team?.phases.map(phase => phase.title)).toContain('Implement')
+    expect(team?.estimate.low).toBeLessThan(team?.estimate.total ?? 0)
+    expect(team?.estimate.total).toBeLessThan(team?.estimate.high ?? 0)
+  })
+
   test('also serves the bridge and the SDK, which are the person\'s too', () => {
     expect(teamPromptFor(typed(TASK, { originKind: 'bridge' }), {})).toBeDefined()
     expect(teamPromptFor(typed(TASK, { originKind: 'sdk' }), {})).toBeDefined()

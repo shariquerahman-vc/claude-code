@@ -1,6 +1,6 @@
 import type { Classification } from './classify'
 import type { Estimate } from './estimate'
-import { agentTypeOf } from './roles'
+import { PLUGIN } from './limits'
 
 /** `12345` as `12k`, `800` as `800`. */
 export function formatTokens(count: number): string {
@@ -32,7 +32,8 @@ export function tableOf(estimate: Estimate): string {
   ].join('\n')
 }
 
-const PHASES: readonly (readonly string[])[] = [
+/** The roles of each phase, in the order the team runs them. */
+export const PHASES: readonly (readonly string[])[] = [
   ['product-expert'],
   ['solutions-architect'],
   ['cto'],
@@ -41,7 +42,7 @@ const PHASES: readonly (readonly string[])[] = [
   ['cto'],
 ]
 
-const PHASE_NOTES = [
+export const PHASE_NOTES: readonly string[] = [
   'requirements and acceptance criteria',
   'design and the contracts between front end and back end',
   'review the design: APPROVE, or CHANGES REQUIRED (send it back to the architect, once)',
@@ -50,22 +51,53 @@ const PHASE_NOTES = [
   'sign off the finished work against the requirements',
 ]
 
+/** A phase's short name, for the team view's timeline. */
+export const PHASE_TITLES: readonly string[] = [
+  'Product',
+  'Architect',
+  'CTO review',
+  'Implement',
+  'QA',
+  'Sign-off',
+]
+
+/** A phase the task needs, as the plan and the team view both read it. */
+export type PlannedPhase = {
+  /** Its place among all six phases, from 0. */
+  readonly number: number
+  readonly title: string
+  readonly note: string
+  /** The role keys the task needs in it. */
+  readonly roles: readonly string[]
+}
+
+/** The phases that apply to the estimate's roles, in order. */
+export function phasesOf(estimate: Estimate): readonly PlannedPhase[] {
+  const keys = new Set<string>(estimate.rows.map(({ role }) => role.key))
+
+  return PHASES.flatMap((phaseKeys, number) => {
+    const roles = phaseKeys.filter(key => keys.has(key))
+
+    return roles.length === 0
+      ? []
+      : [
+          {
+            number,
+            title: PHASE_TITLES[number] ?? '',
+            note: PHASE_NOTES[number] ?? '',
+            roles,
+          },
+        ]
+  })
+}
+
 /** The phases that apply, in order, with the roles the task needs. */
 function phasesFor(estimate: Estimate): readonly string[] {
-  const types = new Map(
-    estimate.rows.map(({ role }) => [role.key as string, agentTypeOf(role)]),
+  return phasesOf(estimate).map(
+    phase =>
+      `${phase.number + 1}. ` +
+      `${phase.roles.map(key => `${PLUGIN}:${key}`).join(' + ')}: ${phase.note}`,
   )
-
-  return PHASES.flatMap((keys, index) => {
-    const present = keys.flatMap(key => {
-      const type = types.get(key)
-      return type === undefined ? [] : [type]
-    })
-
-    return present.length === 0
-      ? []
-      : [`${index + 1}. ${present.join(' + ')}: ${PHASE_NOTES[index]}`]
-  })
 }
 
 /**

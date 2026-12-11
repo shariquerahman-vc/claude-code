@@ -3,8 +3,17 @@ import { describe, expect, test, tier } from 'claude-code/testing'
 import { actualsLine, teamStateOf, withTeam } from '../hooks/actuals'
 import { classify } from '../hooks/classify'
 import { estimate } from '../hooks/estimate'
-import { formatTokens, instructionsOf, summaryOf, tableOf } from '../hooks/plan'
-import { ROLES } from '../hooks/roles'
+import {
+  PHASES,
+  PHASE_NOTES,
+  PHASE_TITLES,
+  formatTokens,
+  instructionsOf,
+  phasesOf,
+  summaryOf,
+  tableOf,
+} from '../hooks/plan'
+import { ROLES, rolesFor } from '../hooks/roles'
 
 tier('user')
 
@@ -140,5 +149,28 @@ describe('plan', () => {
     )
 
     expect([...ledger.keys()]).toEqual(['new'])
+  })
+})
+
+describe('phasesOf', () => {
+  test('has a title and a note for each of the six phases', () => {
+    expect(PHASE_TITLES).toHaveLength(PHASES.length)
+    expect(PHASE_NOTES).toHaveLength(PHASES.length)
+  })
+
+  test('lists all six phases for the full team, by their place among the six', () => {
+    const phases = phasesOf(estimate(ROLES, MODELS, 'medium', 0))
+
+    expect(phases.map(phase => phase.number)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(phases.map(phase => phase.title)).toEqual([
+      'Product', 'Architect', 'CTO review', 'Implement', 'QA', 'Sign-off',
+    ])
+    expect(phases[3]?.roles).toEqual(['frontend-engineer', 'backend-engineer'])
+  })
+
+  test('drops the engineer a one-sided task does not need, and keeps the phase', () => {
+    const phases = phasesOf(estimate(rolesFor(['backend']), MODELS, 'medium', 0))
+
+    expect(phases[3]?.roles).toEqual(['backend-engineer'])
   })
 })

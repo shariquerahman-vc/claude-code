@@ -1,12 +1,39 @@
-import type { On, PluginOptions } from 'claude-code'
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, On, PluginOptions, Timer } from 'claude-code'
+
+import type { PaneView } from '../types'
 
 import { type Ledger, actualsLine, teamStateOf, withTeam } from './actuals'
-import { FALLBACK_MODEL, FORCE_PREFIX, PLUGIN } from './limits'
+import {
+  FALLBACK_MODEL,
+  FORCE_PREFIX,
+  PANE_COLUMNS,
+  PANE_ID,
+  PANE_TITLE,
+  PLUGIN,
+  POLL_MS,
+  VIEW_ARGUMENT,
+} from './limits'
+import { viewAfterKey } from './pane-keys'
 import { tableOf } from './plan'
 import { ROLES, agentTypeOf } from './roles'
-import { modelsOf, planFor, teamPromptFor } from './submit'
+import { type TeamPrompt, modelsOf, planFor, teamPromptFor } from './submit'
+import {
+  isBusy,
+  isRunActive,
+  roleOf,
+  startRun,
+  statusLineOf,
+  withEnd,
+  withReport,
+  withSnapshot,
+  withSpawn,
+} from './team-state'
+import { teamPane } from './views/team-pane'
 
 const COMMAND = 'orchestrate'
+const NO_ROOM_TEXT =
+  'There is no room for the team view at this width: widen the terminal and run it again.'
 
 /** The team and the models it runs on, for `/orchestrate` with no task. */
 function teamText(options: PluginOptions): string {
@@ -18,7 +45,7 @@ function teamText(options: PluginOptions): string {
   return [
     'Orchestrator team:',
     ...lines,
-    `Run /${COMMAND} <task> for a plan and token estimate, or start a prompt with ${FORCE_PREFIX} to force the team.`,
+    `Run /${COMMAND} <task> for a plan and token estimate, start a prompt with ${FORCE_PREFIX} to force the team, or /${COMMAND} ${VIEW_ARGUMENT} to open the team view.`,
   ].join('\n')
 }
 
@@ -35,10 +62,203 @@ function dryRunText(task: string, options: PluginOptions): string {
   return `${verdict}\nSize: ${classification.size}\n\n${tableOf(planned)}`
 }
 
+const BOARD: PaneView = { mode: 'board' }
+
+// The scan of a hook module reads an atom only where it is declared, with the
+// plugin and key as literals, so the atoms sit in the file that reads and
+// writes them. Change a tag when the
+// fields of what it stores change: a reload that names another tag reads the
+// stored value as absent.
+/** The team run the pane shows; null before the first. */
+const runAtom = atom({ plugin: 'orchestrator', key: 'run' } as const, null, { shape: 'run-1' })
+
+/** What the pane shows of the run: the board, or one agent's details. */
+const viewAtom = atom({ plugin: 'orchestrator', key: 'view' } as const, BOARD, { shape: 'view-1' })
+
+/**
+ * What the team view keeps outside the engine's state: the timer that reads
+ * the team's agents, and whether the status line holds a finished run's
+ * summary. One per registered module; the functions below set its fields,
+ * because a hook may hand `$` only to a function declared at the top of a file.
+ */
+type TeamViewHandle = {
+  poll: Timer | undefined
+  hasFinalStatus: boolean
+}
+
+function newHandle(): TeamViewHandle {
+  return { poll: undefined, hasFinalStatus: false }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'unknown error'
+}
+
+/** Opens the team view; false where the surface has no room for it. */
+async function openPane($: EngineInterface): Promise<boolean> {
+  const placed = await $.ui.open({ id: PANE_ID, title: PANE_TITLE, columns: PANE_COLUMNS })
+
+  return placed.isPlaced
+}
+
+/**
+ * Puts the run's summary in the status line. A run that has ended shows it
+ * only when `isFinal`: a late event must not bring back a cleared line.
+ */
+async function showStatus($: EngineInterface, isFinal = false): Promise<void> {
+  const run = await read($, runAtom)
+
+  if (run !== null && (isFinal || run.endedAt === undefined)) {
+    $.ui.status(statusLineOf(run))
+  }
+}
+
+/** Runs the team view's part of a hook; a failure is logged, never thrown into the hook. */
+async function guarded($: EngineInterface, work: () => Promise<void>): Promise<void> {
+  try {
+    await work()
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`)
+  }
+}
+
+/** Reads the team's agents into the run: their status, progress and tokens. */
+async function snapshot($: EngineInterface): Promise<void> {
+  const [listed, now] = await Promise.all([$.agent.list(), $.clock.now()])
+
+  await update($, runAtom, run => (isRunActive(run) ? withSnapshot(run, listed, now) : run))
+}
+
+function stopPoll(handle: TeamViewHandle): void {
+  handle.poll?.cancel()
+  handle.poll = undefined
+}
+
+async function tick($: EngineInterface, handle: TeamViewHandle): Promise<void> {
+  const run = await read($, runAtom)
+
+  if (!isRunActive(run)) {
+    stopPoll(handle)
+
+    return
+  }
+
+  // Nothing to read until the first agent is spawned.
+  if (run.agents.length === 0) {
+    return
+  }
+
+  await snapshot($)
+  await showStatus($)
+}
+
+/**
+ * Keeps the running team's agents read into the run. A reload loses the timer,
+ * so the events of a run call this again.
+ */
+function ensurePoll($: EngineInterface, handle: TeamViewHandle): void {
+  if (handle.poll !== undefined) {
+    return
+  }
+
+  handle.poll = $.clock.every(POLL_MS, () => {
+    void tick($, handle).catch((error: unknown) => {
+      $.ui.log(`${PLUGIN}: could not read the team: ${messageOf(error)}`)
+    })
+  })
+}
+
+/** Ends the run: a last read of the agents, the end stamped, the summary shown. */
+async function endRun($: EngineInterface, handle: TeamViewHandle): Promise<void> {
+  stopPoll(handle)
+  await snapshot($)
+
+  const now = await $.clock.now()
+  await update($, runAtom, run => (isRunActive(run) ? withEnd(run, now) : run))
+  await showStatus($, true)
+  handle.hasFinalStatus = true
+}
+
+/**
+ * Ends the run once its agents are settled: at least one, none busy (the run
+ * holds each one's status from its report, so this holds after a reload and
+ * once the agents have left `$.agent.list()`), or when the caller knows the
+ * whole team is done, or the person stopped the turn before any agent ran.
+ * Otherwise keeps the poll going.
+ */
+async function closeRunIfSettled(
+  $: EngineInterface,
+  handle: TeamViewHandle,
+  isTeamDone: boolean,
+  isAborted: boolean,
+): Promise<void> {
+  if (!isRunActive(await read($, runAtom))) {
+    stopPoll(handle)
+
+    return
+  }
+
+  await snapshot($)
+
+  const run = await read($, runAtom)
+  const isSettled =
+    isRunActive(run) &&
+    run.agents.length > 0 &&
+    !run.agents.some(agent => isBusy(agent.status))
+  // A turn the person stopped before any agent spawned leaves nothing to wait for.
+  const isAbandoned = isRunActive(run) && run.agents.length === 0 && isAborted
+
+  if (isTeamDone || isSettled || isAbandoned) {
+    await endRun($, handle)
+  } else {
+    ensurePoll($, handle)
+  }
+}
+
+/**
+ * Clears a finished run's summary from the status line, at the next prompt.
+ * The run says whether one stands, so this also holds after a reload.
+ */
+async function clearFinalStatus($: EngineInterface, handle: TeamViewHandle): Promise<void> {
+  const run = await read($, runAtom)
+
+  if (handle.hasFinalStatus || (run !== null && run.endedAt !== undefined)) {
+    $.ui.status(undefined)
+    handle.hasFinalStatus = false
+  }
+}
+
+/**
+ * Starts the run the pane shows, unless the prompt joins one still going, and
+ * opens the pane. A failure is logged: the team runs without its view.
+ */
+async function beginRun(
+  $: EngineInterface,
+  handle: TeamViewHandle,
+  team: TeamPrompt,
+  isJoining: boolean,
+): Promise<void> {
+  try {
+    const [existing, now] = await Promise.all([read($, runAtom), $.clock.now()])
+
+    if (!(isJoining && isRunActive(existing))) {
+      await update($, runAtom, () => startRun(now, team.phases, team.estimate))
+      await update($, viewAtom, () => BOARD)
+    }
+
+    ensurePoll($, handle)
+    await showStatus($)
+    await openPane($)
+  } catch (error: unknown) {
+    $.ui.log(`${PLUGIN}: could not open the team view: ${messageOf(error)}`)
+  }
+}
+
 /**
  * Registers the orchestrator: the six role agents and `/orchestrate` at
  * session start, a heavy coding prompt answered with a team plan and token
- * estimate for the model to follow, and a line of actual usage afterwards.
+ * estimate for the model to follow, a team view pane that follows the run, and
+ * a line of actual usage afterwards.
  *
  * @param on the engine's registrar
  * @param options `mode` (`auto` or `manual`) and the `frontendModel`,
@@ -49,6 +269,7 @@ export function register(on: On, options: PluginOptions): void {
   let ledger: Ledger = new Map()
   // Team agents of earlier runs, which the current run's line leaves out.
   let earlier: ReadonlySet<string> = new Set()
+  const handle = newHandle()
 
   on('session.start', async ($, e, next) => {
     const models = modelsOf(options)
@@ -72,20 +293,26 @@ export function register(on: On, options: PluginOptions): void {
 
     await $.command.register({
       name: COMMAND,
-      description: 'Show the agent team, or a plan and token estimate for a task',
-      argumentHint: '[task]',
+      description: 'Show the agent team, a plan and token estimate for a task, or the team view',
+      argumentHint: `[task | ${VIEW_ARGUMENT}]`,
     })
 
     return next(e)
   })
 
-  on('command.run', { command: COMMAND }, (_$, e) => {
+  on('command.run', { command: COMMAND }, async ($, e) => {
     const task = e.args.trim()
+
+    if (task === VIEW_ARGUMENT) {
+      return { text: (await openPane($)) ? 'Team view opened.' : NO_ROOM_TEXT }
+    }
 
     return { text: task === '' ? teamText(options) : dryRunText(task, options) }
   })
 
   on('prompt.submit', async ($, e, next) => {
+    await guarded($, () => clearFinalStatus($, handle))
+
     const team = teamPromptFor(
       {
         text: e.text,
@@ -127,6 +354,34 @@ export function register(on: On, options: PluginOptions): void {
 
     $.ui.toast(team.summary)
 
+    await beginRun($, handle, team, wasRunning)
+
+    return result
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const result = await next(e)
+
+    if (result.deny !== undefined || result.agentId === undefined) {
+      return result
+    }
+
+    const { agentId, model } = result
+
+    if (roleOf(e.subagentType) !== undefined) {
+      await guarded($, async () => {
+        const now = await $.clock.now()
+
+        await update($, runAtom, run =>
+          isRunActive(run)
+            ? withSpawn(run, { id: agentId, type: e.subagentType, model, brief: e.prompt, now })
+            : run,
+        )
+        ensurePoll($, handle)
+        await showStatus($)
+      })
+    }
+
     return result
   })
 
@@ -136,13 +391,33 @@ export function register(on: On, options: PluginOptions): void {
       ledger = withTeam(ledger, await $.agent.list(), earlier)
     }
 
+    if (roleOf(e.subagentType) !== undefined) {
+      await guarded($, async () => {
+        const now = await $.clock.now()
+
+        await update($, runAtom, run =>
+          isRunActive(run)
+            ? withReport(run, { id: e.agentId, status: e.status, text: e.text, now })
+            : run,
+        )
+        ensurePoll($, handle)
+        await showStatus($)
+      })
+    }
+
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
     const answer = await next(e)
 
-    if (isTeamRunning && e.agentId === undefined) {
+    if (e.agentId !== undefined) {
+      return answer
+    }
+
+    let isTeamDone = false
+
+    if (isTeamRunning) {
       const agents = (await $.agent.list()).filter(one => !earlier.has(one.id))
       const state = teamStateOf(agents)
       ledger = withTeam(ledger, agents)
@@ -155,9 +430,63 @@ export function register(on: On, options: PluginOptions): void {
         $.ui.log(line)
         isTeamRunning = false
         ledger = new Map()
+        isTeamDone = true
       }
     }
 
+    // The view follows the persisted run, not the variables above, which a
+    // reload resets: it ends once the team is done or its agents have settled.
+    await guarded($, () => closeRunIfSettled($, handle, isTeamDone, e.isAborted))
+
     return answer
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
+    const kit = $.ui.resolve(e)
+    const [run, view, now] = await Promise.all([
+      read($, runAtom),
+      read($, viewAtom),
+      $.clock.now(),
+    ])
+
+    return teamPane(
+      kit,
+      run,
+      view,
+      { bodyColumns: e.props.bodyColumns, placement: e.props.placement },
+      now,
+      {
+        onBack: () => {
+          void update($, viewAtom, current => ({ ...current, mode: 'board' as const })).catch(
+            (error: unknown) => $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`),
+          )
+        },
+        onViewTranscript: agentId => {
+          void $.ui
+            .view({ agentId })
+            .then(shown => {
+              if (shown.deny !== undefined) {
+                $.ui.toast(shown.deny)
+              }
+            })
+            .catch((error: unknown) => $.ui.log(`${PLUGIN}: team view: ${messageOf(error)}`))
+        },
+      },
+    )
+  })
+
+  on('ui.key', { component: 'Pane', requestId: PANE_ID }, async ($, e, next) => {
+    const [run, view] = await Promise.all([read($, runAtom), read($, viewAtom)])
+    // A chord (ctrl+j, a capital J) is not the pane's key.
+    const after =
+      e.ctrl || e.meta || e.shift ? undefined : viewAfterKey(run, view, e.key)
+
+    if (after === undefined) {
+      return next(e)
+    }
+
+    await update($, viewAtom, () => after)
+
+    return {}
   })
 }

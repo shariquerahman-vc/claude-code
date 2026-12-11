@@ -34,6 +34,26 @@ notification are left alone. `team:` with nothing after it does nothing.
 A heavy prompt gets a hidden plan attached for the model, and a toast such as
 `Orchestrator: 6 agents · ~289k tokens (173k–520k)`.
 
+## Team view
+
+A team run opens a pane beside the chat (inline where the terminal is too
+narrow to dock) and keeps the status line current, so several agents on one
+task are easy to follow:
+
+- the phase timeline: `✓` done, `●` running, `✗` failed, `○` pending;
+- one row per agent: role, model, time, tokens, a token sparkline and what it
+  is doing now, with the running total set against the estimate;
+- the details of one agent: the brief it was given and the report it handed
+  back, and a button to open its transcript.
+
+Keys, while the pane has the keyboard: `j`/`k` or the arrows select an agent,
+`Enter` opens its details, `Esc` goes back, `v` opens its transcript and `b`
+goes back. The status line reads `Orchestrator · phase 4/6 · 2 running · 143k tok`
+during the run and a summary after it, until your next prompt.
+
+`/orchestrate view` opens the pane again, for example after you closed it or
+to see the last run. The pane keeps one run: a new team run replaces it.
+
 ## Token estimate
 
 Each role has a base cost for a medium task, scaled by size (small x0.5,
@@ -47,6 +67,7 @@ transcript line gives the **actual** tokens per role to compare against.
 - `/orchestrate`: the team and the model each role runs on.
 - `/orchestrate <task>`: the plan and estimate for a task, a dry run that
   spends nothing, and whether the team would run for it.
+- `/orchestrate view`: opens the team view.
 - `team: <task>`: forces the team for one prompt, in either mode.
 
 ## Options

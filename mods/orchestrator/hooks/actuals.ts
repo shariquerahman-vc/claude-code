@@ -14,7 +14,8 @@ export type AgentUsageRow = {
   }[]
 }
 
-const BUSY_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'waiting'])
+/** The statuses of an agent that has not ended. */
+export const BUSY_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'waiting'])
 
 /**
  * Where the team stands: `none` when no agent of this plugin exists, `busy`
@@ -54,7 +55,8 @@ export function withTeam(
   return new Map([...ledger, ...team.map((row): [string, AgentUsageRow] => [row.id, row])])
 }
 
-function tokensOf(row: AgentUsageRow): number {
+/** What one agent's requests used: input, output and cache, all counted. */
+export function tokensOf(row: AgentUsageRow): number {
   return (row.usage ?? []).reduce(
     (sum, one) =>
       sum +
