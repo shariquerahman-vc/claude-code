@@ -12,7 +12,14 @@
 set -euo pipefail
 umask 077
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Follow symlinks (setup links this script into ~/.local/bin) to find the tool's folder.
+source_path="${BASH_SOURCE[0]}"
+while [[ -L "$source_path" ]]; do
+  link_dir="$(cd "$(dirname "$source_path")" && pwd)"
+  source_path="$(readlink "$source_path")"
+  [[ "$source_path" == /* ]] || source_path="${link_dir}/${source_path}"
+done
+root="$(cd "$(dirname "$source_path")/.." && pwd)"
 cli=(node "$root/src/cli.ts")
 port="$("${cli[@]}" port)"
 url="http://127.0.0.1:${port}"
