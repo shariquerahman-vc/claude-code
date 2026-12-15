@@ -56,6 +56,48 @@ an OpenAI-style API needs a translation step this router does not have.
 
 Requires Node 23.6 or later (it runs its TypeScript directly) and `curl`.
 
+### Quick: one command
+
+    node tools/model-router/src/cli.ts setup glm
+
+That one command:
+
+1. adds the provider's model to `~/.config/claude-model-router/config.json`
+   (file `600`, folder `700`), keeping any models already there;
+2. asks for the API key and stores it in the macOS Keychain (service
+   `claude-model-router`, account = the key's variable name). `security`
+   prompts for it, so the key is never a command-line argument and never in
+   your shell profile. A key already exported in your environment is used
+   instead, and one already stored is kept (`--new-key` replaces it);
+3. adds the model to `/model` by merging a `modelPicker` row into
+   `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), keeping
+   every other setting and backing the old file up to
+   `settings.json.model-router.bak`;
+4. links `claude-models` and `model-router` into `~/.local/bin`, never
+   replacing a file already there (`--no-link` skips this);
+5. stops a running router, so the next `claude-models` loads the new config.
+
+Then run `claude-models` and pick the model in `/model`. Run setup again for
+another provider; each one is added beside the others.
+
+| Preset | Provider | Base URL | Suggested model | Key variable |
+| --- | --- | --- | --- | --- |
+| `glm` | Z.ai | `https://api.z.ai/api/anthropic` | `glm-5.4` | `ZAI_API_KEY` |
+| `deepseek` | DeepSeek | `https://api.deepseek.com/anthropic` | `deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
+| `kimi` | Moonshot | `https://api.moonshot.ai/anthropic` | `kimi-k3` | `MOONSHOT_API_KEY` |
+| `minimax` | MiniMax | `https://api.minimax.io/anthropic` | `MiniMax-M3` | `MINIMAX_API_KEY` |
+
+Every preset uses bearer auth, as the providers' Claude Code guides do. Model
+names change often: if the suggested one is refused, check the provider's docs
+and rerun with `--model <name>`. Any other Anthropic-compatible provider:
+
+    model-router setup custom --base-url https://… --key-env MY_KEY --model my-model [--auth x-api-key]
+
+Keys are read from the environment first, then the Keychain. Off macOS, or
+with `MODEL_ROUTER_NO_KEYCHAIN=1`, export them in your shell profile instead.
+
+### By hand
+
 1. **Config.** Copy `examples/config.example.json` to
    `~/.config/claude-model-router/config.json`, or point `MODEL_ROUTER_CONFIG`
    at it. Fill in one entry per model from your provider's docs.
@@ -66,12 +108,14 @@ Requires Node 23.6 or later (it runs its TypeScript directly) and `curl`.
    | `label`, `description` | How the row reads in `/model` (optional). |
    | `baseUrl` | The provider's Anthropic-compatible base; `/v1/messages` is added. Must be `https` (plain `http` only to `127.0.0.1` or `localhost`). |
    | `upstreamModel` | The provider's name for the model (default: `id`). |
-   | `apiKeyEnv` | Environment variable holding the provider's key. Keys never go in the file. Names starting with `ANTHROPIC_` or `CLAUDE_` are refused. |
+   | `apiKeyEnv` | Environment variable (or Keychain account) holding the provider's key. Keys never go in the file. Names starting with `ANTHROPIC_`, `CLAUDE_` or `MODEL_ROUTER_` are refused. |
    | `auth` | `x-api-key` (default) or `bearer`. Use what the provider asks for. |
    | `port` (top level) | Where the router listens (default 8790). |
 
 2. **Keys.** Export each `apiKeyEnv` in your shell profile, for example
-   `export GLM_API_KEY=...`. Then check them:
+   `export GLM_API_KEY=...`, or store it in the Keychain with
+   `security add-generic-password -U -s claude-model-router -a GLM_API_KEY -w`.
+   Then check them:
 
        node tools/model-router/src/cli.ts check
 
@@ -103,9 +147,9 @@ Requires Node 23.6 or later (it runs its TypeScript directly) and `curl`.
   "with `behavesAs` on a modelPicker row"; see the `modelPicker` entry in the
   settings reference.
 - **Changed a key or the config?** The router reads both at start. Quit your
-  other `claude-models` sessions first, then stop it
-  (`kill $(lsof -ti tcp:8790 -sTCP:LISTEN)`) and the launcher starts a fresh
-  one. The launcher checks the port once, before it starts `claude`; while the
+  other `claude-models` sessions first, then run `model-router stop` (setup
+  does this for you) and the launcher starts a fresh one. `stop` signals the
+  router only after it proves it holds your secret. The launcher checks the port once, before it starts `claude`; while the
   router is down, a session still open keeps retrying that port, and another
   user on this machine could bind it and receive your login.
 - **Who can use it.** A process running as you can read the token file and so
@@ -119,9 +163,11 @@ Requires Node 23.6 or later (it runs its TypeScript directly) and `curl`.
 
 ## Commands
 
+    node src/cli.ts setup <provider>  # add a provider: config, Keychain key, /model, launcher
+    node src/cli.ts stop     # stop the router so the next launch reloads keys and config
     node src/cli.ts serve    # run the router (the launcher does this)
     node src/cli.ts picker   # print the modelPicker block
-    node src/cli.ts check    # validate the config; say which keys are set
+    node src/cli.ts check    # validate the config; say where each key comes from
     node src/cli.ts port     # print the port
 
 ## Development

@@ -23,7 +23,7 @@ function run(args: readonly string[], env: Record<string, string> = {}) {
   const result = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
     timeout: 5000,
-    env: { PATH: PATH ?? '', HOME: HOME ?? '', ...env },
+    env: { PATH: PATH ?? '', HOME: HOME ?? '', MODEL_ROUTER_NO_KEYCHAIN: '1', ...env },
   })
 
   return { code: result.status, stdout: result.stdout, stderr: result.stderr }
@@ -80,6 +80,23 @@ describe('cli', () => {
 
     assert.equal(code, 1)
     assert.match(stderr, /MODEL_ROUTER_TOKEN/)
+  })
+
+  test('setup --help lists the presets, and an unknown provider fails with them', () => {
+    const help = run(['setup', '--help'])
+    const unknown = run(['setup', 'nope', '--config', join(dir, 'never.json')])
+
+    assert.equal(help.code, 0)
+    assert.match(help.stdout, /glm[\s\S]*deepseek[\s\S]*kimi[\s\S]*minimax/)
+    assert.equal(unknown.code, 1)
+    assert.match(unknown.stderr, /unknown provider "nope"/)
+  })
+
+  test('stop with nothing running says so and succeeds', () => {
+    const { code, stdout } = run(['stop', '--config', GOOD], { XDG_STATE_HOME: dir })
+
+    assert.equal(code, 0)
+    assert.match(stdout, /not running/)
   })
 
   test('an unknown command prints usage and fails', () => {
